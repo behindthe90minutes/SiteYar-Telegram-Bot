@@ -1,13 +1,8 @@
 
 import os
-import uuid
 import logging
 
-from telegram import (
-    Update,
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
-)
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -17,7 +12,7 @@ from telegram.ext import (
     filters,
 )
 
-# =============== تنظیمات ===============
+# ---------------- تنظیمات ----------------
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
@@ -25,128 +20,125 @@ ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 CHANNEL_USERNAME = "@Behindthe90Minutes"
 CHANNEL_LINK = "https://t.me/Behindthe90Minutes"
 
-logging.basicConfig(level=logging.INFO)
+SAMPLE_SITE_URL = (
+    "https://behindthe90minutes.github.io/Amiri/?utm_source=chatgpt.com"
+)
+
+logging.basicConfig(
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    level=logging.INFO,
+)
 
 orders = {}
+next_order_id = 1
 
-# =============== سؤال‌ها ===============
+# ---------------- سؤال‌های فرم ----------------
 
 QUESTIONS = [
     {
         "key": "name",
         "title": "👤 نام و نام خانوادگی خود را وارد کنید:",
-        "options": None,
+        "type": "text",
     },
     {
         "key": "phone",
         "title": "📱 شماره تماس خود را وارد کنید:",
-        "options": None,
+        "type": "text",
+    },
+    {
+        "key": "sample_sites",
+        "title": "👀 مایل هستید نمونه سایت‌های مجموعه ما را مشاهده کنید؟",
+        "type": "buttons",
+        "options": [
+            "✅ بله، مشاهده نمونه سایت‌ها",
+            "❌ نه، ادامه ثبت سفارش",
+        ],
     },
     {
         "key": "business",
         "title": "🏢 نوع کسب‌وکار شما چیست؟",
+        "type": "buttons",
         "options": [
-            "🛍 فروشگاهی",
-            "🏢 شرکتی",
+            "🛍 فروشگاه",
+            "🏢 شرکت",
             "👤 شخصی",
             "🎓 آموزشی",
-            "🔧 خدماتی",
-            "🔘 سایر",
+            "🛠 خدماتی",
+            "➕ سایر",
         ],
     },
     {
         "key": "activity",
-        "title": "📝 زمینه فعالیت شما چیست؟",
-        "options": None,
-    },
-    {
-        "key": "domain",
-        "title": "🌐 وضعیت دامنه شما چگونه است؟",
-        "options": [
-            "✅ دامنه دارم",
-            "❌ دامنه ندارم",
-            "🆕 نیاز به ثبت دامنه دارم",
-            "❓ نیاز به راهنمایی دارم",
-            "🔘 سایر",
-        ],
-    },
-    {
-        "key": "hosting",
-        "title": "🖥 وضعیت هاست شما چگونه است؟",
-        "options": [
-            "✅ هاست دارم",
-            "❌ هاست ندارم",
-            "🛒 نیاز به خرید هاست دارم",
-            "🔄 نیاز به انتقال هاست دارم",
-            "❓ درباره هاست اطلاعاتی ندارم",
-            "🔘 سایر",
-        ],
+        "title": "📝 زمینه فعالیت خود را توضیح دهید:",
+        "type": "text",
     },
     {
         "key": "purpose",
         "title": "🎯 هدف شما از طراحی سایت چیست؟",
+        "type": "buttons",
         "options": [
-            "💰 فروش محصول",
+            "🛒 فروش محصول",
             "🏢 معرفی شرکت",
-            "📢 معرفی خدمات",
+            "🛠 معرفی خدمات",
             "🎓 آموزش آنلاین",
-            "📰 اطلاع‌رسانی",
-            "🔘 سایر",
+            "ℹ️ اطلاع‌رسانی",
+            "➕ سایر",
         ],
     },
     {
         "key": "site_type",
-        "title": "💻 چه نوع سایتی نیاز دارید؟",
+        "title": "🌐 چه نوع سایتی مدنظر دارید؟",
+        "type": "buttons",
         "options": [
-            "🛒 فروشگاهی",
+            "🛍 فروشگاهی",
             "🏢 شرکتی",
             "📰 خبری",
             "👤 شخصی",
             "🎓 آموزشی",
-            "🎨 طراحی اختصاصی",
-            "🔘 سایر",
+            "✨ اختصاصی",
+            "➕ سایر",
         ],
     },
     {
         "key": "details",
-        "title": "📌 توضیحات تکمیلی یا امکانات موردنظر شما چیست؟",
+        "title": "📌 آیا توضیحات یا درخواست دیگری دارید؟",
+        "type": "buttons",
         "options": [
-            "✍️ توضیح دارم",
-            "💬 حرفی ندارم",
+            "✍️ بله، توضیح می‌دهم",
+            "❌ خیر، توضیحی ندارم",
         ],
     },
 ]
 
 LABELS = {
-    "name": "👤 نام",
-    "phone": "📱 شماره تماس",
-    "business": "🏢 نوع کسب‌وکار",
-    "activity": "📝 زمینه فعالیت",
-    "domain": "🌐 دامنه",
-    "hosting": "🖥 هاست",
-    "purpose": "🎯 هدف سایت",
-    "site_type": "💻 نوع سایت",
-    "details": "📌 توضیحات",
+    "name": "نام و نام خانوادگی",
+    "phone": "شماره تماس",
+    "sample_sites": "مشاهده نمونه سایت‌ها",
+    "business": "نوع کسب‌وکار",
+    "activity": "زمینه فعالیت",
+    "purpose": "هدف طراحی سایت",
+    "site_type": "نوع سایت",
+    "details": "توضیحات تکمیلی",
 }
 
-# =============== عضویت کانال ===============
+# ---------------- بررسی عضویت کانال ----------------
 
 async def is_member(user_id, context):
     try:
         member = await context.bot.get_chat_member(
-            CHANNEL_USERNAME,
-            user_id,
+            chat_id=CHANNEL_USERNAME,
+            user_id=user_id,
         )
-        return member.status in (
+        return member.status in [
             "member",
             "administrator",
             "creator",
-        )
+        ]
     except Exception:
         return False
 
 
-async def show_join(message):
+async def show_membership(message):
     keyboard = [
         [
             InlineKeyboardButton(
@@ -156,678 +148,733 @@ async def show_join(message):
         ],
         [
             InlineKeyboardButton(
-                "🔄 بررسی عضویت",
-                callback_data="check_membership",
+                "✅ عضو شدم، بررسی کن",
+                callback_data="check_join",
             )
         ],
     ]
 
     await message.reply_text(
-        "👋 به ربات سایت‌یار خوش آمدید!\n\n"
-        "برای استفاده از خدمات، ابتدا در کانال ما عضو شوید.",
+        "سلام! به ربات سایت‌یار خوش آمدید 🤖\n\n"
+        "برای استفاده از ربات، ابتدا در کانال ما عضو شوید.",
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
 
-# =============== نمایش سؤال‌ها ===============
-
-async def ask_question(message, context):
-    index = context.user_data.get("question_index", 0)
-
-    if index >= len(QUESTIONS):
-        await submit_order(message, context)
-        return
-
-    question = QUESTIONS[index]
-    keyboard = []
-
-    if question["options"]:
-        for option in question["options"]:
-            keyboard.append([
-                InlineKeyboardButton(
-                    option,
-                    callback_data=f"answer:{index}:{question['options'].index(option)}",
-                )
-            ])
-
-    await message.reply_text(
-        question["title"],
-        reply_markup=(
-            InlineKeyboardMarkup(keyboard)
-            if keyboard else None
-        ),
-    )
-
-
-async def start_form(message, context):
-    context.user_data.clear()
-    context.user_data["form"] = {}
-    context.user_data["question_index"] = 0
-
-    await message.reply_text(
-        "🚀 ثبت سفارش سایت‌یار آغاز شد!\n\n"
-        "لطفاً به سؤال‌ها پاسخ دهید."
-    )
-
-    await ask_question(message, context)
-
-
-async def save_answer(message, context, answer):
-    index = context.user_data.get("question_index", 0)
-
-    if index >= len(QUESTIONS):
-        return
-
-    key = QUESTIONS[index]["key"]
-
-    # انتخاب «توضیح دارم» در سؤال آخر
-    if key == "details" and answer == "✍️ توضیح دارم":
-        context.user_data["waiting_details"] = True
-        await message.reply_text(
-            "✍️ لطفاً توضیحات خود را بنویسید:"
-        )
-        return
-
-    # گزینه «حرفی ندارم»
-    if key == "details" and answer == "💬 حرفی ندارم":
-        answer = "توضیحی ندارم."
-
-    context.user_data["form"][key] = answer
-    context.user_data["question_index"] = index + 1
-
-    await ask_question(message, context)
-
-
-# =============== شروع ربات ===============
+# ---------------- شروع ربات ----------------
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
 
     if not await is_member(update.effective_user.id, context):
-        await show_join(update.message)
+        await show_membership(update.message)
         return
 
-    await start_form(update.message, context)
+    keyboard = [
+        [
+            InlineKeyboardButton(
+                "🚀 ثبت سفارش طراحی سایت",
+                callback_data="start_form",
+            )
+        ]
+    ]
+
+    await update.message.reply_text(
+        "سلام 👋\n"
+        "به سایت‌یار خوش آمدید.\n\n"
+        "برای ثبت درخواست طراحی سایت، روی دکمه زیر بزنید.",
+        reply_markup=InlineKeyboardMarkup(keyboard),
+    )
 
 
-# =============== ساخت گزارش سفارش ===============
+# ---------------- نمایش سؤال‌ها ----------------
 
-def make_report(order_id):
-    order = orders[order_id]
-    form = order["form"]
+async def ask_question(message, context):
+    index = context.user_data.get("question_index", 0)
 
-    report = (
-        "🆕 سفارش جدید سایت‌یار\n"
-        "━━━━━━━━━━━━━━\n"
-        f"🆔 کد سفارش: {order_id}\n"
+    if index >= len(QUESTIONS):
+        await finish_order(message, context)
+        return
+
+    question = QUESTIONS[index]
+
+    if question["type"] == "buttons":
+        keyboard = [
+            [
+                InlineKeyboardButton(
+                    option,
+                    callback_data=f"answer:{index}:{i}",
+                )
+            ]
+            for i, option in enumerate(question["options"])
+        ]
+
+        await message.reply_text(
+            question["title"],
+            reply_markup=InlineKeyboardMarkup(keyboard),
+        )
+    else:
+        await message.reply_text(question["title"])
+
+
+async def start_form(update, context):
+    query = update.callback_query
+    await query.answer()
+
+    if not await is_member(query.from_user.id, context):
+        await show_membership(query.message)
+        return
+
+    context.user_data.clear()
+    context.user_data["answers"] = {}
+    context.user_data["question_index"] = 0
+
+    await query.message.reply_text(
+        "📝 فرم ثبت سفارش شروع شد."
+    )
+
+    await ask_question(query.message, context)
+
+
+# ---------------- پاسخ دکمه‌ای فرم ----------------
+
+async def answer_button(update, context):
+    query = update.callback_query
+    await query.answer()
+
+    parts = query.data.split(":")
+    index = int(parts[1])
+    option_index = int(parts[2])
+
+    if index >= len(QUESTIONS):
+        return
+
+    if context.user_data.get("question_index") != index:
+        return
+
+    question = QUESTIONS[index]
+    option = question["options"][option_index]
+
+    context.user_data.setdefault("answers", {})
+    context.user_data["answers"][question["key"]] = option
+
+    await query.edit_message_reply_markup(reply_markup=None)
+
+    # نمایش لینک نمونه سایت
+    if question["key"] == "sample_sites":
+        if option_index == 0:
+            keyboard = [
+                [
+                    InlineKeyboardButton(
+                        "🌐 مشاهده سایت مجموعه خودمون",
+                        url=SAMPLE_SITE_URL,
+                    )
+                ]
+            ]
+
+            await query.message.reply_text(
+                "برای مشاهده سایت مجموعه خودمون، روی دکمه زیر بزنید:",
+                reply_markup=InlineKeyboardMarkup(keyboard),
+            )
+
+        context.user_data["question_index"] += 1
+        await ask_question(query.message, context)
+        return
+
+    # گزینه سایر
+    if option == "➕ سایر":
+        context.user_data["waiting_custom_answer"] = True
+        await query.message.reply_text(
+            "لطفاً توضیحات خود را بنویسید:"
+        )
+        return
+
+    # توضیحات تکمیلی
+    if question["key"] == "details":
+        if option_index == 0:
+            context.user_data["waiting_details"] = True
+            await query.message.reply_text(
+                "لطفاً توضیحات یا درخواست خود را بنویسید:"
+            )
+            return
+
+        context.user_data["answers"]["details"] = "توضیحی ندارم."
+
+    context.user_data["question_index"] += 1
+    await ask_question(query.message, context)
+
+
+# ---------------- پایان فرم و تأیید مشتری ----------------
+
+async def finish_order(message, context):
+    keyboard = [
+        [
+            InlineKeyboardButton(
+                "📩 ارسال برای بررسی",
+                callback_data="submit_order",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "✏️ ویرایش اطلاعات",
+                callback_data="edit_final",
+            )
+        ],
+    ]
+
+    await message.reply_text(
+        "✅ فرم شما تکمیل شد!\n\n"
+        "لطفاً اطلاعات خود را بررسی کنید و یکی از گزینه‌های زیر را بزنید:",
+        reply_markup=InlineKeyboardMarkup(keyboard),
+    )
+
+
+# ---------------- ارسال سفارش به مدیر ----------------
+
+async def submit_order(update, context):
+    global next_order_id
+
+    query = update.callback_query
+    await query.answer()
+
+    if context.user_data.get("order_submitted"):
+        await query.message.reply_text(
+            "این سفارش قبلاً برای بررسی ارسال شده است."
+        )
+        return
+
+    answers = context.user_data.get("answers")
+
+    if not answers:
+        await query.message.reply_text(
+            "❌ اطلاعاتی برای ارسال پیدا نشد. دوباره /start را بزنید."
+        )
+        return
+
+    order_id = next_order_id
+    next_order_id += 1
+
+    orders[order_id] = {
+        "user_id": query.from_user.id,
+        "answers": answers.copy(),
+    }
+
+    context.user_data["order_submitted"] = True
+
+    await query.edit_message_reply_markup(reply_markup=None)
+
+    await query.message.reply_text(
+        "📩 درخواست شما با موفقیت ثبت شد.\n\n"
+        "⏳ درخواست شما تا ساعات آینده بررسی می‌شود.\n"
+        "پس از بررسی، نتیجه از طریق همین ربات به شما اطلاع داده خواهد شد."
+    )
+
+    await send_order_to_admin(context, order_id)
+
+
+# ---------------- ویرایش اطلاعات پیش از ارسال ----------------
+
+async def edit_final_order(update, context):
+    query = update.callback_query
+    await query.answer()
+
+    keyboard = [
+        [
+            InlineKeyboardButton(
+                label,
+                callback_data=f"finaledit:{key}",
+            )
+        ]
+        for key, label in LABELS.items()
+    ]
+
+    await query.message.reply_text(
+        "✏️ کدام بخش را می‌خواهید ویرایش کنید؟",
+        reply_markup=InlineKeyboardMarkup(keyboard),
+    )
+
+
+async def final_edit_field(update, context):
+    query = update.callback_query
+    await query.answer()
+
+    field = query.data.split(":")[1]
+
+    if field not in LABELS:
+        return
+
+    context.user_data["final_edit_field"] = field
+
+    await query.message.reply_text(
+        f"✏️ پاسخ جدید برای «{LABELS[field]}» را وارد کنید:"
+    )
+
+
+# ---------------- دریافت پیام‌های متنی ----------------
+
+async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    text = update.message.text.strip()
+
+    # پیام دلخواه مدیر
+    if (
+        user_id == ADMIN_ID
+        and context.user_data.get("admin_message_mode")
+    ):
+        order_id = context.user_data.pop("admin_message_mode")
+        order = orders.get(order_id)
+
+        if order:
+            await context.bot.send_message(
+                chat_id=order["user_id"],
+                text=f"📩 پیام از طرف مدیریت سایت‌یار:\n\n{text}",
+            )
+            await update.message.reply_text(
+                "✅ پیام برای مشتری ارسال شد."
+            )
+        else:
+            await update.message.reply_text(
+                "❌ سفارش پیدا نشد."
+            )
+        return
+
+    # ویرایش اطلاعات پیش از ارسال سفارش
+    if context.user_data.get("final_edit_field"):
+        field = context.user_data.pop("final_edit_field")
+        context.user_data["answers"][field] = text
+
+        await update.message.reply_text(
+            "✅ اطلاعات ویرایش شد."
+        )
+
+        keyboard = [
+            [
+                InlineKeyboardButton(
+                    "📩 ارسال برای بررسی",
+                    callback_data="submit_order",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "✏️ ویرایش اطلاعات",
+                    callback_data="edit_final",
+                )
+            ],
+        ]
+
+        await update.message.reply_text(
+            "آیا اطلاعات شما آماده ارسال است؟",
+            reply_markup=InlineKeyboardMarkup(keyboard),
+        )
+        return
+
+    # ویرایش اطلاعات بعد از درخواست مدیر
+    if context.user_data.get("customer_edit_field"):
+        order_id = context.user_data["customer_edit_order"]
+        field = context.user_data["customer_edit_field"]
+
+        if order_id in orders:
+            orders[order_id]["answers"][field] = text
+
+            context.user_data.pop("customer_edit_field", None)
+            context.user_data.pop("customer_edit_order", None)
+
+            await update.message.reply_text(
+                "✅ پاسخ شما ویرایش شد و برای مدیریت ارسال می‌شود."
+            )
+
+            await send_order_to_admin(
+                context,
+                order_id,
+                updated=True,
+            )
+        return
+
+    # دریافت پاسخ گزینه سایر
+    if context.user_data.get("waiting_custom_answer"):
+        context.user_data.pop("waiting_custom_answer", None)
+
+        index = context.user_data["question_index"]
+        key = QUESTIONS[index]["key"]
+
+        context.user_data["answers"][key] = text
+        context.user_data["question_index"] += 1
+
+        await ask_question(update.message, context)
+        return
+
+    # دریافت توضیحات تکمیلی
+    if context.user_data.get("waiting_details"):
+        context.user_data.pop("waiting_details", None)
+
+        context.user_data["answers"]["details"] = text
+        context.user_data["question_index"] += 1
+
+        await ask_question(update.message, context)
+        return
+
+    # پاسخ سؤال‌های متنی
+    if "question_index" in context.user_data:
+        index = context.user_data["question_index"]
+
+        if index < len(QUESTIONS):
+            question = QUESTIONS[index]
+
+            if question["type"] == "text":
+                context.user_data.setdefault("answers", {})
+                context.user_data["answers"][question["key"]] = text
+
+                context.user_data["question_index"] += 1
+
+                await ask_question(update.message, context)
+                return
+
+    await update.message.reply_text(
+        "برای شروع ثبت سفارش، دستور /start را ارسال کنید."
+    )
+
+
+# ---------------- ارسال سفارش به مدیر ----------------
+
+async def send_order_to_admin(
+    context,
+    order_id,
+    updated=False,
+):
+    order = orders.get(order_id)
+
+    if not order:
+        return
+
+    text = (
+        f"📥 {'ویرایش سفارش' if updated else 'سفارش جدید'}\n"
+        f"🆔 شماره سفارش: {order_id}\n"
         f"👤 شناسه مشتری: {order['user_id']}\n\n"
     )
 
     for key, label in LABELS.items():
-        report += f"{label}: {form.get(key, 'ثبت نشده')}\n"
+        value = order["answers"].get(key, "ثبت نشده")
+        text += f"{label}:\n{value}\n\n"
 
-    return report
-
-
-def admin_keyboard(order_id):
-    return InlineKeyboardMarkup([
+    keyboard = [
         [
             InlineKeyboardButton(
                 "✅ تأیید سفارش",
                 callback_data=f"approve:{order_id}",
             ),
             InlineKeyboardButton(
-                "❌ لغو سفارش",
+                "❌ رد سفارش",
                 callback_data=f"reject:{order_id}",
             ),
         ],
         [
             InlineKeyboardButton(
-                "✏️ نیاز به تغییر دارد",
+                "✏️ درخواست اصلاح",
                 callback_data=f"change:{order_id}",
-            )
+            ),
+            InlineKeyboardButton(
+                "💬 پیام‌های آماده",
+                callback_data=f"other:{order_id}",
+            ),
         ],
         [
             InlineKeyboardButton(
-                "🔘 سایر",
-                callback_data=f"other:{order_id}",
-            ),
-            InlineKeyboardButton(
-                "✍️ پیام دلخواه",
+                "📝 پیام دلخواه",
                 callback_data=f"custom:{order_id}",
-            ),
+            )
         ],
-    ])
+    ]
 
-
-async def send_order_to_admin(context, order_id):
     await context.bot.send_message(
         chat_id=ADMIN_ID,
-        text=make_report(order_id),
-        reply_markup=admin_keyboard(order_id),
+        text=text,
+        reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
 
-# =============== ثبت سفارش ===============
+# ---------------- مدیریت سفارش‌ها ----------------
 
-async def submit_order(message, context):
-    user = message.from_user
-    order_id = uuid.uuid4().hex[:8]
-
-    orders[order_id] = {
-        "user_id": user.id,
-        "form": context.user_data["form"].copy(),
-    }
-
-    await send_order_to_admin(context, order_id)
-
-    await message.reply_text(
-        "🎉 سفارش شما با موفقیت ثبت شد!\n\n"
-        "📨 اطلاعات برای مدیریت ارسال شد.\n"
-        f"🆔 کد پیگیری: {order_id}\n\n"
-        "پس از بررسی، نتیجه به شما اطلاع داده می‌شود."
-    )
-
-    context.user_data.clear()
-
-
-# =============== دکمه‌های ربات ===============
-
-async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def admin_buttons(update, context):
     query = update.callback_query
     await query.answer()
 
-    data = query.data
-    user_id = query.from_user.id
-
-    # بررسی عضویت
-    if data == "check_membership":
-        if await is_member(user_id, context):
-            await query.message.reply_text(
-                "✅ عضویت شما تأیید شد!\n"
-                "برای شروع، دستور /start را بفرستید."
-            )
-        else:
-            await query.answer(
-                "❌ ابتدا در کانال عضو شوید.",
-                show_alert=True,
-            )
+    if query.from_user.id != ADMIN_ID:
+        await query.message.reply_text(
+            "⛔ شما دسترسی مدیریت ندارید."
+        )
         return
 
-    # پاسخ به سؤال‌های فرم
-    if data.startswith("answer:"):
-        if not await is_member(user_id, context):
-            await show_join(query.message)
-            return
-
-        _, index_text, option_text = data.split(":")
-        index = int(index_text)
-        option_index = int(option_text)
-
-        if context.user_data.get("question_index") != index:
-            return
-
-        option = QUESTIONS[index]["options"][option_index]
-
-        if option == "🔘 سایر":
-            context.user_data["waiting_other"] = True
-            await query.message.reply_text(
-                "✍️ لطفاً پاسخ دلخواه خود را بنویسید:"
-            )
-            return
-
-        await save_answer(query.message, context, option)
-        return
-
-    # ادامه این بخش فقط برای مدیر است
-    if user_id != ADMIN_ID:
-        return
-
-    # انتخاب فیلد برای اصلاح سفارش
-    if data.startswith("field:"):
-        _, order_id, key = data.split(":")
-
-        if order_id not in orders:
-            await query.message.reply_text("⚠️ سفارش پیدا نشد.")
-            return
-
-        if key not in LABELS:
-            return
-
-        context.user_data["editing_order"] = order_id
-        context.user_data["editing_field"] = key
-
-        question = next(q for q in QUESTIONS if q["key"] == key)
-
-        if question["options"]:
-            keyboard = []
-
-            for i, option in enumerate(question["options"]):
-                keyboard.append([
-                    InlineKeyboardButton(
-                        option,
-                        callback_data=f"editpick:{order_id}:{key}:{i}",
-                    )
-                ])
-
-            await query.message.reply_text(
-                f"✏️ مقدار جدید {LABELS[key]} را انتخاب کنید:",
-                reply_markup=InlineKeyboardMarkup(keyboard),
-            )
-        else:
-            await query.message.reply_text(
-                f"✏️ مقدار جدید {LABELS[key]} را بنویسید:"
-            )
-        return
-
-    # انتخاب پاسخ جدید برای فیلدهای گزینه‌ای
-    if data.startswith("editpick:"):
-        _, order_id, key, option_index = data.split(":")
-
-        if order_id not in orders:
-            await query.message.reply_text("⚠️ سفارش پیدا نشد.")
-            return
-
-        question = next(q for q in QUESTIONS if q["key"] == key)
-        option = question["options"][int(option_index)]
-
-        if option == "🔘 سایر":
-            context.user_data["editing_order"] = order_id
-            context.user_data["editing_field"] = key
-            context.user_data["waiting_edit_other"] = True
-            await query.message.reply_text(
-                "✍️ مقدار جدید را بنویسید:"
-            )
-            return
-
-        if key == "details" and option == "✍️ توضیح دارم":
-            context.user_data["editing_order"] = order_id
-            context.user_data["editing_field"] = key
-            context.user_data["waiting_edit_other"] = True
-            await query.message.reply_text(
-                "✍️ توضیحات جدید را بنویسید:"
-            )
-            return
-
-        if key == "details" and option == "💬 حرفی ندارم":
-            option = "توضیحی ندارم."
-
-        orders[order_id]["form"][key] = option
-        await edit_finished(query, context, order_id)
-        return
-
-    # دکمه‌های مدیریت سفارش
-    if ":" not in data:
-        return
-
-    action, order_id = data.split(":", 1)
+    data = query.data.split(":")
+    action = data[0]
+    order_id = int(data[1])
 
     if order_id not in orders:
         await query.message.reply_text(
-            "⚠️ سفارش پیدا نشد یا اطلاعات آن پاک شده است."
+            "❌ سفارش پیدا نشد."
         )
         return
 
-    target = orders[order_id]["user_id"]
+    order = orders[order_id]
+    customer_id = order["user_id"]
 
     if action == "approve":
         await context.bot.send_message(
-            target,
-            "✅ سفارش شما تأیید شد!\n\n"
-            "از اعتماد شما به سایت‌یار سپاسگزاریم.",
+            customer_id,
+            "🎉 خبر خوب!\n\n"
+            "درخواست طراحی سایت شما توسط مجموعه سایت‌یار تأیید شد. ✅\n"
+            "مراحل بعدی سفارش در حال پیگیری است.\n\n"
+            "از اعتماد شما سپاسگزاریم.",
         )
-        await query.edit_message_reply_markup(reply_markup=None)
-        await query.message.reply_text("✅ سفارش تأیید شد.")
+
+        await query.message.reply_text(
+            "✅ سفارش تأیید شد و پیام برای مشتری ارسال شد."
+        )
 
     elif action == "reject":
         await context.bot.send_message(
-            target,
-            "❌ سفارش شما لغو شد.\n"
-            "برای اطلاعات بیشتر با پشتیبانی در ارتباط باشید.",
+            customer_id,
+            "با سلام 🌹\n\n"
+            "متأسفانه درخواست شما در حال حاضر مورد تأیید قرار نگرفت. ❌\n"
+            "از اینکه مجموعه سایت‌یار را انتخاب کردید سپاسگزاریم.",
         )
-        await query.edit_message_reply_markup(reply_markup=None)
-        await query.message.reply_text("❌ سفارش لغو شد.")
+
+        await query.message.reply_text(
+            "❌ سفارش رد شد و پیام برای مشتری ارسال شد."
+        )
 
     elif action == "change":
-        keyboard = []
-
-        for key, label in LABELS.items():
-            keyboard.append([
+        keyboard = [
+            [
                 InlineKeyboardButton(
                     label,
-                    callback_data=f"customeredit:{order_id}:{key}",
+                    callback_data=f"edit:{order_id}:{key}",
                 )
-            ])
+            ]
+            for key, label in LABELS.items()
+        ]
 
         await context.bot.send_message(
-            target,
-            "✏️ سفارش شما نیاز به اصلاح دارد.\n\n"
+            customer_id,
+            "✏️ مدیریت درخواست اصلاح اطلاعات را دارد.\n"
             "لطفاً بخشی را که می‌خواهید اصلاح کنید انتخاب کنید:",
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
 
-        await query.edit_message_reply_markup(reply_markup=None)
         await query.message.reply_text(
-            "✏️ درخواست اصلاح برای مشتری ارسال شد."
+            "درخواست اصلاح برای مشتری ارسال شد."
+        )
+
+    elif action == "custom":
+        context.user_data["admin_message_mode"] = order_id
+
+        await query.message.reply_text(
+            "📝 پیام دلخواه خود را برای مشتری بنویسید:"
         )
 
     elif action == "other":
         keyboard = [
             [
                 InlineKeyboardButton(
-                    "⏳ سفارش در حال بررسی است",
-                    callback_data=f"preset_wait:{order_id}",
+                    "🔎 سفارش شما در حال بررسی است",
+                    callback_data=f"preset:checking:{order_id}",
                 )
             ],
             [
                 InlineKeyboardButton(
-                    "📞 برای هماهنگی تماس می‌گیریم",
-                    callback_data=f"preset_call:{order_id}",
+                    "📌 اطلاعات بیشتری نیاز داریم",
+                    callback_data=f"preset:info:{order_id}",
                 )
             ],
             [
                 InlineKeyboardButton(
-                    "📋 لطفاً اطلاعات بیشتری ارسال کنید",
-                    callback_data=f"preset_info:{order_id}",
+                    "💰 هزینه درخواست شما در حال بررسی است",
+                    callback_data=f"preset:price:{order_id}",
                 )
             ],
             [
                 InlineKeyboardButton(
-                    "💰 هزینه سفارش نیاز به بررسی دارد",
-                    callback_data=f"preset_price:{order_id}",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    "🕒 زمان اجرا باید مشخص شود",
-                    callback_data=f"preset_time:{order_id}",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    "🤝 برای ادامه سفارش هماهنگ می‌کنیم",
-                    callback_data=f"preset_follow:{order_id}",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    "✍️ پیام دلخواه",
-                    callback_data=f"custom:{order_id}",
+                    "⏳ زمان اجرای پروژه در حال بررسی است",
+                    callback_data=f"preset:time:{order_id}",
                 )
             ],
         ]
 
         await query.message.reply_text(
-            "🔘 یکی از پیام‌های آماده را انتخاب کنید:",
+            "یکی از پیام‌های آماده را انتخاب کنید:",
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
 
-    elif action.startswith("preset_"):
-        messages = {
-            "preset_wait": "⏳ سفارش شما در حال بررسی است.",
-            "preset_call": "📞 برای هماهنگی بیشتر با شما تماس می‌گیریم.",
-            "preset_info": "📋 لطفاً اطلاعات بیشتری درباره سفارش خود ارسال کنید.",
-            "preset_price": "💰 هزینه سفارش شما نیاز به بررسی دارد.",
-            "preset_time": "🕒 زمان اجرای سفارش باید مشخص شود.",
-            "preset_follow": "🤝 برای ادامه سفارش با شما هماهنگ خواهیم کرد.",
-        }
 
-        await context.bot.send_message(
-            target,
-            messages[action],
-        )
-        await query.edit_message_reply_markup(reply_markup=None)
-        await query.message.reply_text("✅ پیام برای مشتری ارسال شد.")
+# ---------------- ویرایش سفارش توسط مشتری ----------------
 
-    elif action == "custom":
-        context.user_data["admin_message_mode"] = target
-        context.user_data["admin_order_id"] = order_id
-
-        await query.message.reply_text(
-            "✍️ پیام دلخواه خود را برای مشتری بنویسید:"
-        )
-
-    elif action == "customeredit":
-        pass
-
-
-# =============== پایان اصلاح سفارش ===============
-
-async def edit_finished(query, context, order_id):
-    context.user_data.pop("editing_order", None)
-    context.user_data.pop("editing_field", None)
-    context.user_data.pop("waiting_edit_other", None)
-
-    await context.bot.send_message(
-        orders[order_id]["user_id"],
-        "✅ اطلاعات شما اصلاح شد و برای مدیریت ارسال می‌شود.",
-    )
-
-    await send_order_to_admin(context, order_id)
-    await query.message.reply_text(
-        "✅ اطلاعات اصلاح شد و سفارش جدید برای مدیریت ارسال شد."
-    )
-
-
-# =============== دریافت پیام متنی ===============
-
-async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    message = update.message
-    user_id = update.effective_user.id
-    text = message.text.strip()
-
-    # پیام دلخواه مدیر
-    if user_id == ADMIN_ID and context.user_data.get("admin_message_mode"):
-        target = context.user_data.pop("admin_message_mode")
-        context.user_data.pop("admin_order_id", None)
-
-        await context.bot.send_message(
-            target,
-            "📩 پیام مدیریت سایت‌یار:\n\n" + text,
-        )
-        await message.reply_text("✅ پیام برای مشتری ارسال شد.")
-        return
-
-    # پاسخ مدیر برای اصلاح فیلد متنی
-    if user_id == ADMIN_ID and context.user_data.get("waiting_edit_other"):
-        order_id = context.user_data.get("editing_order")
-        key = context.user_data.get("editing_field")
-
-        if order_id not in orders or key not in LABELS:
-            await message.reply_text("⚠️ سفارش پیدا نشد.")
-            return
-
-        orders[order_id]["form"][key] = text
-        await context.bot.send_message(
-            orders[order_id]["user_id"],
-            "✅ اطلاعات شما اصلاح شد و برای مدیریت ارسال می‌شود.",
-        )
-
-        context.user_data.pop("waiting_edit_other", None)
-        context.user_data.pop("editing_order", None)
-        context.user_data.pop("editing_field", None)
-
-        await send_order_to_admin(context, order_id)
-        await message.reply_text(
-            "✅ اطلاعات اصلاح شد و سفارش برای مدیریت ارسال شد."
-        )
-        return
-
-    # پاسخ سایر در فرم مشتری
-    if context.user_data.get("waiting_other"):
-        context.user_data.pop("waiting_other", None)
-        await save_answer(message, context, text)
-        return
-
-    # پاسخ توضیحات تکمیلی
-    if context.user_data.get("waiting_details"):
-        context.user_data.pop("waiting_details", None)
-        await save_answer(message, context, text)
-        return
-
-    # پاسخ متنی مشتری برای اصلاح سفارش
-    if context.user_data.get("customer_edit_order"):
-        order_id = context.user_data["customer_edit_order"]
-        key = context.user_data["customer_edit_field"]
-
-        if order_id not in orders:
-            context.user_data.clear()
-            await message.reply_text("⚠️ سفارش پیدا نشد.")
-            return
-
-        orders[order_id]["form"][key] = text
-        context.user_data.pop("customer_edit_order", None)
-        context.user_data.pop("customer_edit_field", None)
-
-        await message.reply_text("✅ پاسخ شما ثبت شد.")
-
-        await context.bot.send_message(
-            ADMIN_ID,
-            "✏️ مشتری اطلاعات سفارش را اصلاح کرده است.",
-        )
-        await send_order_to_admin(context, order_id)
-        return
-
-    # پاسخ‌های فرم
-    if "form" in context.user_data:
-        if not await is_member(user_id, context):
-            await show_join(message)
-            return
-
-        await save_answer(message, context, text)
-        return
-
-    await message.reply_text(
-        "برای شروع ثبت سفارش، دستور /start را ارسال کنید."
-    )
-
-
-# =============== اصلاح مشتری ===============
-
-async def customer_edit_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def edit_customer_field(update, context):
     query = update.callback_query
     await query.answer()
 
+    data = query.data.split(":")
+    order_id = int(data[1])
+    field = data[2]
+
+    if order_id not in orders:
+        await query.message.reply_text(
+            "❌ سفارش پیدا نشد."
+        )
+        return
+
+    if query.from_user.id != orders[order_id]["user_id"]:
+        await query.message.reply_text(
+            "⛔ این سفارش متعلق به شما نیست."
+        )
+        return
+
+    if field not in LABELS:
+        return
+
+    context.user_data["customer_edit_order"] = order_id
+    context.user_data["customer_edit_field"] = field
+
+    await query.message.reply_text(
+        f"✏️ لطفاً پاسخ جدید برای «{LABELS[field]}» را وارد کنید:"
+    )
+
+
+# ---------------- پیام‌های آماده مدیر ----------------
+
+async def preset_message(update, context):
+    query = update.callback_query
+    await query.answer()
+
+    if query.from_user.id != ADMIN_ID:
+        return
+
+    data = query.data.split(":")
+    preset = data[1]
+    order_id = int(data[2])
+
+    messages = {
+        "checking": (
+            "🔎 درخواست شما دریافت شد و تا ساعات آینده بررسی می‌شود."
+        ),
+        "info": (
+            "📌 برای بررسی بهتر درخواست شما، لطفاً اطلاعات بیشتری ارسال کنید."
+        ),
+        "price": (
+            "💰 هزینه درخواست شما در حال بررسی است. نتیجه پس از بررسی اعلام می‌شود."
+        ),
+        "time": (
+            "⏳ زمان موردنیاز برای اجرای پروژه در حال بررسی است."
+        ),
+    }
+
+    if order_id not in orders:
+        await query.message.reply_text(
+            "❌ سفارش پیدا نشد."
+        )
+        return
+
+    await context.bot.send_message(
+        orders[order_id]["user_id"],
+        messages[preset],
+    )
+
+    await query.message.reply_text(
+        "✅ پیام برای مشتری ارسال شد."
+    )
+
+
+# ---------------- مدیریت تمام دکمه‌ها ----------------
+
+async def general_buttons(update, context):
+    query = update.callback_query
     data = query.data
 
-    if not data.startswith("customeredit:"):
+    if data == "check_join":
+        await query.answer()
+
+        if await is_member(query.from_user.id, context):
+            keyboard = [
+                [
+                    InlineKeyboardButton(
+                        "🚀 ثبت سفارش طراحی سایت",
+                        callback_data="start_form",
+                    )
+                ]
+            ]
+
+            await query.message.reply_text(
+                "✅ عضویت شما تأیید شد.\n"
+                "برای شروع ثبت سفارش روی دکمه زیر بزنید:",
+                reply_markup=InlineKeyboardMarkup(keyboard),
+            )
+        else:
+            await query.message.reply_text(
+                "❌ هنوز عضویت شما در کانال تأیید نشده است."
+            )
         return
 
-    _, order_id, key = data.split(":")
-
-    if order_id not in orders:
-        await query.message.reply_text("⚠️ سفارش پیدا نشد.")
+    if data == "start_form":
+        await start_form(update, context)
         return
 
-    if query.from_user.id != orders[order_id]["user_id"]:
+    if data == "submit_order":
+        await submit_order(update, context)
         return
 
-    question = next(q for q in QUESTIONS if q["key"] == key)
+    if data == "edit_final":
+        await edit_final_order(update, context)
+        return
 
-    if question["options"]:
-        keyboard = []
+    if data.startswith("finaledit:"):
+        await final_edit_field(update, context)
+        return
 
-        for i, option in enumerate(question["options"]):
-            keyboard.append([
-                InlineKeyboardButton(
-                    option,
-                    callback_data=f"customerpick:{order_id}:{key}:{i}",
-                )
-            ])
+    if data.startswith("answer:"):
+        await answer_button(update, context)
+        return
 
-        await query.message.reply_text(
-            f"✏️ مقدار جدید {LABELS[key]} را انتخاب کنید:",
-            reply_markup=InlineKeyboardMarkup(keyboard),
-        )
-    else:
-        context.user_data["customer_edit_order"] = order_id
-        context.user_data["customer_edit_field"] = key
+    if data.startswith("edit:"):
+        await edit_customer_field(update, context)
+        return
 
-        await query.message.reply_text(
-            f"✏️ مقدار جدید {LABELS[key]} را بنویسید:"
-        )
+    if data.startswith("preset:"):
+        await preset_message(update, context)
+        return
 
+    if data.startswith(
+        ("approve:", "reject:", "change:", "other:", "custom:")
+    ):
+        await admin_buttons(update, context)
+        return
 
-async def customer_pick_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
     await query.answer()
 
-    _, order_id, key, option_index = query.data.split(":")
 
-    if order_id not in orders:
-        await query.message.reply_text("⚠️ سفارش پیدا نشد.")
-        return
-
-    if query.from_user.id != orders[order_id]["user_id"]:
-        return
-
-    question = next(q for q in QUESTIONS if q["key"] == key)
-    option = question["options"][int(option_index)]
-
-    if option == "🔘 سایر":
-        context.user_data["customer_edit_order"] = order_id
-        context.user_data["customer_edit_field"] = key
-        await query.message.reply_text("✍️ پاسخ جدید را بنویسید:")
-        return
-
-    if key == "details" and option == "✍️ توضیح دارم":
-        context.user_data["customer_edit_order"] = order_id
-        context.user_data["customer_edit_field"] = key
-        await query.message.reply_text("✍️ توضیحات جدید را بنویسید:")
-        return
-
-    if key == "details" and option == "💬 حرفی ندارم":
-        option = "توضیحی ندارم."
-
-    orders[order_id]["form"][key] = option
-
-    await query.message.reply_text("✅ اطلاعات شما اصلاح شد.")
-
-    await context.bot.send_message(
-        orders[order_id]["user_id"],
-        "📨 اطلاعات اصلاح‌شده شما ثبت شد.",
-    )
-
-    await send_order_to_admin(context, order_id)
-
-
-# =============== اجرای ربات ===============
+# ---------------- اجرای ربات ----------------
 
 def main():
     if not BOT_TOKEN:
-        raise ValueError("BOT_TOKEN تنظیم نشده است.")
+        raise ValueError(
+            "BOT_TOKEN در GitHub Secrets تنظیم نشده است."
+        )
 
     if not ADMIN_ID:
-        raise ValueError("ADMIN_ID تنظیم نشده است.")
+        raise ValueError(
+            "ADMIN_ID در GitHub Secrets تنظیم نشده است."
+        )
 
     app = Application.builder().token(BOT_TOKEN).build()
 
     app.add_handler(CommandHandler("start", start))
-
-    app.add_handler(
-        CallbackQueryHandler(
-            customer_edit_handler,
-            pattern=r"^customeredit:",
-        )
-    )
-
-    app.add_handler(
-        CallbackQueryHandler(
-            customer_pick_handler,
-            pattern=r"^customerpick:",
-        )
-    )
-
-    app.add_handler(CallbackQueryHandler(button_handler))
-
+    app.add_handler(CallbackQueryHandler(general_buttons))
     app.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
-            message_handler,
+            receive_text,
         )
     )
 
     print("SiteYar Bot is running...")
+
     app.run_polling()
 
 
