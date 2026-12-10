@@ -108,6 +108,15 @@ QUESTIONS = [
             "❌ خیر، توضیحی ندارم",
         ],
     },
+    {
+        "key": "telegram_id",
+        "title": (
+            "🆔 لطفاً آیدی تلگرام خود را وارد کنید:\n\n"
+            "مثال: @username\n\n"
+            "اگر آیدی ندارید، بنویسید: ندارم"
+        ),
+        "type": "text",
+    },
 ]
 
 LABELS = {
@@ -119,6 +128,7 @@ LABELS = {
     "purpose": "هدف طراحی سایت",
     "site_type": "نوع سایت",
     "details": "توضیحات تکمیلی",
+    "telegram_id": "آیدی تلگرام مشتری",
 }
 
 # ---------------- بررسی عضویت کانال ----------------
@@ -229,10 +239,7 @@ async def start_form(update, context):
     context.user_data["answers"] = {}
     context.user_data["question_index"] = 0
 
-    await query.message.reply_text(
-        "📝 فرم ثبت سفارش شروع شد."
-    )
-
+    await query.message.reply_text("📝 فرم ثبت سفارش شروع شد.")
     await ask_question(query.message, context)
 
 
@@ -304,7 +311,7 @@ async def answer_button(update, context):
     await ask_question(query.message, context)
 
 
-# ---------------- پایان فرم و تأیید مشتری ----------------
+# ---------------- پایان فرم ----------------
 
 async def finish_order(message, context):
     keyboard = [
@@ -329,7 +336,7 @@ async def finish_order(message, context):
     )
 
 
-# ---------------- ارسال سفارش به مدیر ----------------
+# ---------------- ارسال سفارش ----------------
 
 async def submit_order(update, context):
     global next_order_id
@@ -372,7 +379,7 @@ async def submit_order(update, context):
     await send_order_to_admin(context, order_id)
 
 
-# ---------------- ویرایش اطلاعات پیش از ارسال ----------------
+# ---------------- ویرایش پیش از ارسال ----------------
 
 async def edit_final_order(update, context):
     query = update.callback_query
@@ -410,7 +417,7 @@ async def final_edit_field(update, context):
     )
 
 
-# ---------------- دریافت پیام‌های متنی ----------------
+# ---------------- دریافت پیام متنی ----------------
 
 async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
@@ -438,7 +445,7 @@ async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
         return
 
-    # ویرایش اطلاعات پیش از ارسال سفارش
+    # ویرایش پیش از ارسال
     if context.user_data.get("final_edit_field"):
         field = context.user_data.pop("final_edit_field")
         context.user_data["answers"][field] = text
@@ -468,7 +475,7 @@ async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # ویرایش اطلاعات بعد از درخواست مدیر
+    # ویرایش بعد از درخواست مدیر
     if context.user_data.get("customer_edit_field"):
         order_id = context.user_data["customer_edit_order"]
         field = context.user_data["customer_edit_field"]
@@ -513,7 +520,7 @@ async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await ask_question(update.message, context)
         return
 
-    # پاسخ سؤال‌های متنی
+    # پاسخ سؤال‌های متنی فرم
     if "question_index" in context.user_data:
         index = context.user_data["question_index"]
 
@@ -534,13 +541,9 @@ async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
-# ---------------- ارسال سفارش به مدیر ----------------
+# ---------------- ارسال گزارش به مدیر ----------------
 
-async def send_order_to_admin(
-    context,
-    order_id,
-    updated=False,
-):
+async def send_order_to_admin(context, order_id, updated=False):
     order = orders.get(order_id)
 
     if not order:
@@ -549,7 +552,7 @@ async def send_order_to_admin(
     text = (
         f"📥 {'ویرایش سفارش' if updated else 'سفارش جدید'}\n"
         f"🆔 شماره سفارش: {order_id}\n"
-        f"👤 شناسه مشتری: {order['user_id']}\n\n"
+        f"👤 شناسه عددی مشتری: {order['user_id']}\n\n"
     )
 
     for key, label in LABELS.items():
@@ -592,7 +595,7 @@ async def send_order_to_admin(
     )
 
 
-# ---------------- مدیریت سفارش‌ها ----------------
+# ---------------- دکمه‌های مدیریت ----------------
 
 async def admin_buttons(update, context):
     query = update.callback_query
@@ -705,7 +708,7 @@ async def admin_buttons(update, context):
         )
 
 
-# ---------------- ویرایش سفارش توسط مشتری ----------------
+# ---------------- ویرایش سفارش مشتری ----------------
 
 async def edit_customer_field(update, context):
     query = update.callback_query
@@ -874,7 +877,6 @@ def main():
     )
 
     print("SiteYar Bot is running...")
-
     app.run_polling()
 
 
