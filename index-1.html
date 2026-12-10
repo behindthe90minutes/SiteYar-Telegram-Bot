@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#091322">
+  <title>سایت‌یار | طراحی سایت و ساخت ربات</title>
+  <style>
+    :root{--bg:#091322;--panel:#122239;--panel2:#172b45;--line:#29415f;--text:#eef5ff;--muted:#afc0d4;--green:#67e0ad;--blue:#79b5ff}
+    *{box-sizing:border-box}
+    body{margin:0;background:radial-gradient(circle at 85% 0,#17395c 0,transparent 34%),var(--bg);color:var(--text);font-family:Tahoma,Arial,sans-serif;line-height:1.9}
+    .wrap{max-width:1080px;margin:auto;padding:22px 15px 55px}
+    .hero{padding:42px 18px;text-align:center;border:1px solid var(--line);border-radius:24px;background:linear-gradient(135deg,#173b5b,#122239);box-shadow:0 18px 55px #0005}
+    .hero h1{font-size:clamp(34px,6vw,48px);margin:0;font-weight:900}.hero p{color:var(--muted);margin:7px 0 0}
+    .tag{display:inline-block;margin-top:14px;padding:3px 13px;border:1px solid #347d68;border-radius:999px;color:var(--green);font-size:13px}
+    h2{font-size:23px;margin:32px 0 13px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:13px}
+    .card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px}
+    .card{display:flex;flex-direction:column;gap:7px}.card h3{font-size:18px;margin:0}
+    .price{font-size:20px;font-weight:800;color:var(--green)}.muted{color:var(--muted);font-size:13px}
+    .btn{display:inline-block;text-align:center;text-decoration:none;border:0;border-radius:11px;padding:10px 15px;background:var(--green);color:#082016;font-weight:800;font-size:14px;cursor:pointer}
+    .btn.secondary{background:#203b5b;color:var(--text);border:1px solid #456482}.card .btn{margin-top:auto}
+    .featured{border-color:#4b9d83;background:linear-gradient(160deg,#153b3a,#122239)}
+    .featured .price{color:#9af3ce}.featured-label{font-size:12px;color:#9af3ce;border:1px solid #347d68;border-radius:99px;padding:2px 9px;display:inline-block;width:max-content}
+    .panel{margin-top:24px}.panel h2{margin-top:0}
+    label{display:block;font-weight:700;margin:12px 0 5px}
+    input,select{width:100%;padding:12px;border-radius:10px;border:1px solid #34506f;background:#091727;color:var(--text);font:inherit}
+    input:focus,select:focus{outline:2px solid var(--blue)}
+    .check{display:flex;gap:9px;align-items:flex-start;color:#bdcadd;font-size:13px;margin:16px 0}
+    .check input{width:auto;margin-top:8px}
+    .result{display:none;margin-top:18px;padding:17px;background:#10302b;border:1px solid #36866b;border-radius:13px}
+    .code{direction:ltr;display:inline-block;background:#071b19;color:#8ef0c2;padding:7px 12px;border-radius:8px;font:bold 20px monospace;letter-spacing:1px}
+    .code-row{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;margin:10px 0}
+    .copy{background:#203b5b;color:white;border:1px solid #456482;border-radius:8px;padding:7px 12px;cursor:pointer}
+    .note{font-size:12px;color:var(--muted);margin-top:12px}
+    footer{text-align:center;color:var(--muted);font-size:12px;margin-top:30px}
+    @media(max-width:520px){.hero{padding:30px 14px}.panel,.card{padding:15px}}
+  </style>
+</head>
+<body>
+<main class="wrap">
+  <header class="hero">
+    <h1>SiteYar 🤖</h1>
+    <p>تعرفه خدمات طراحی سایت و ساخت ربات تلگرام</p>
+    <span class="tag">ثبت سفارش آسان و سریع</span>
+  </header>
+
+  <h2>🌐 تعرفه طراحی سایت</h2>
+  <section class="grid" aria-label="تعرفه طراحی سایت">
+    <article class="card">
+      <h3>سایت شخصی</h3><div class="price">۳ تا ۵ میلیون تومان</div>
+      <p class="muted">معرفی شخصی، نمونه‌کار و راه‌های ارتباطی</p>
+      <button class="btn secondary choose" data-product="سایت شخصی">انتخاب و ثبت سفارش</button>
+    </article>
+    <article class="card">
+      <h3>سایت شرکتی</h3><div class="price">۵ تا ۸ میلیون تومان</div>
+      <p class="muted">معرفی شرکت، خدمات و اطلاعات تماس</p>
+      <button class="btn secondary choose" data-product="سایت شرکتی">انتخاب و ثبت سفارش</button>
+    </article>
+    <article class="card">
+      <h3>سایت فروشگاهی</h3><div class="price">۸ تا ۱۵ میلیون تومان</div>
+      <p class="muted">معرفی و نمایش محصولات فروشگاه</p>
+      <button class="btn secondary choose" data-product="سایت فروشگاهی">انتخاب و ثبت سفارش</button>
+    </article>
+    <article class="card">
+      <h3>سایت آموزشی</h3><div class="price">۶ تا ۱۰ میلیون تومان</div>
+      <p class="muted">معرفی دوره‌ها و محتوای آموزشی</p>
+      <button class="btn secondary choose" data-product="سایت آموزشی">انتخاب و ثبت سفارش</button>
+    </article>
+    <article class="card featured">
+      <span class="featured-label">ویژه ⭐</span>
+      <h3>سایت ویژه و حرفه‌ای</h3><div class="price">۱۲ تا ۲۱ میلیون تومان</div>
+      <p class="muted">طراحی اختصاصی‌تر و امکانات پیشرفته، پس از بررسی نیازهای پروژه</p>
+      <button class="btn choose" data-product="سایت ویژه و حرفه‌ای">انتخاب و ثبت سفارش</button>
+    </article>
+  </section>
+
+  <h2>🤖 تعرفه ساخت ربات تلگرام</h2>
+  <section class="grid" aria-label="تعرفه ساخت ربات">
+    <article class="card">
+      <h3>ربات دکمه‌ای ساده</h3><div class="price">۲ تا ۳ میلیون تومان</div>
+      <p class="muted">منوها و دکمه‌های انتخابی ساده</p>
+      <button class="btn secondary choose" data-product="ربات دکمه‌ای ساده">انتخاب و ثبت سفارش</button>
+    </article>
+    <article class="card">
+      <h3>ربات ثبت سفارش</h3><div class="price">۳ تا ۴ میلیون تومان</div>
+      <p class="muted">دریافت اطلاعات و ارسال سفارش برای مدیر</p>
+      <button class="btn secondary choose" data-product="ربات ثبت سفارش">انتخاب و ثبت سفارش</button>
+    </article>
+    <article class="card">
+      <h3>ربات عضویت اجباری</h3><div class="price">۲ تا ۳ میلیون تومان</div>
+      <p class="muted">بررسی عضویت کاربر در کانال</p>
+      <button class="btn secondary choose" data-product="ربات عضویت اجباری">انتخاب و ثبت سفارش</button>
+    </article>
+    <article class="card">
+      <h3>ربات مدیریت گروه</h3><div class="price">۳ تا ۶ میلیون تومان</div>
+      <p class="muted">امکانات مدیریتی متناسب با نیاز گروه</p>
+      <button class="btn secondary choose" data-product="ربات مدیریت گروه">انتخاب و ثبت سفارش</button>
+    </article>
+    <article class="card">
+      <h3>ربات فروشگاهی</h3><div class="price">۵ تا ۱۰ میلیون تومان</div>
+      <p class="muted">نمایش کالا و ثبت درخواست خرید</p>
+      <button class="btn secondary choose" data-product="ربات فروشگاهی">انتخاب و ثبت سفارش</button>
+    </article>
+    <article class="card featured">
+      <span class="featured-label">ویژه ⭐</span>
+      <h3>ربات ویژه و حرفه‌ای</h3><div class="price">۱۲ تا ۲۱ میلیون تومان</div>
+      <p class="muted">امکانات اختصاصی و فرایندهای پیشرفته، پس از بررسی نیازهای پروژه</p>
+      <button class="btn choose" data-product="ربات ویژه و حرفه‌ای">انتخاب و ثبت سفارش</button>
+    </article>
+  </section>
+
+  <section class="panel" id="order">
+    <h2>📝 ثبت سفارش</h2>
+    <p class="muted">محصول را انتخاب کن، نام و شماره تماس را وارد کن و پس از پذیرش قوانین، یک کد نمونه سفارش بگیر.</p>
+    <form id="orderForm">
+      <label for="product">محصول انتخاب‌شده</label>
+      <select id="product" required>
+        <option value="">انتخاب محصول</option>
+        <option>سایت شخصی</option><option>سایت شرکتی</option><option>سایت فروشگاهی</option><option>سایت آموزشی</option><option>سایت ویژه و حرفه‌ای</option>
+        <option>ربات دکمه‌ای ساده</option><option>ربات ثبت سفارش</option><option>ربات عضویت اجباری</option><option>ربات مدیریت گروه</option><option>ربات فروشگاهی</option><option>ربات ویژه و حرفه‌ای</option>
+      </select>
+      <label for="name">نام و نام خانوادگی</label>
+      <input id="name" required maxlength="80" autocomplete="name" placeholder="نام شما">
+      <label for="phone">شماره تماس</label>
+      <input id="phone" required maxlength="25" inputmode="tel" autocomplete="tel" placeholder="شماره تماس">
+      <label class="check"><input type="checkbox" id="terms" required><span>قوانین را خوانده‌ام و می‌پذیرم: ثبت سفارش به معنی تأیید نهایی پروژه یا پرداخت نیست. هزینه نهایی، امکانات و زمان تحویل پس از بررسی مدیر اعلام می‌شود. تا پیش از تأیید سفارش، وجهی پرداخت نکنید.</span></label>
+      <button class="btn" type="submit">✅ پذیرش قوانین و دریافت کد سفارش</button>
+    </form>
+    <div class="result" id="result" aria-live="polite">
+      <strong>کد نمایشی سفارش شما:</strong>
+      <div class="code-row"><span class="code" id="orderCode"></span><button type="button" class="copy" id="copyOrder">کپی کد</button></div>
+      <p id="orderInfo"></p>
+      <a class="btn" href="https://t.me/SiteYar_WebBot" target="_blank" rel="noopener">رفتن به ربات @SiteYar_WebBot</a>
+      <p class="note">این نسخه نمایشی است: کد به‌صورت آزمایشی در مرورگر ساخته می‌شود و هنوز سفارش برای مدیر یا ربات ارسال و در پایگاه داده ذخیره نمی‌شود. برای دریافت سفارش واقعی، اتصال امن به سرور و پایگاه داده لازم است.</p>
+    </div>
+  </section>
+
+  <footer>SiteYar 🤖 | قیمت‌ها به تومان هستند. هزینه دامنه، هاست و امکانات جانبی جداگانه محاسبه می‌شود.</footer>
+</main>
+<script>
+  // نسخه نمایشی: کد تصادفی فقط برای پیش‌نمایش است؛ کد واقعی باید در سرور ساخته و ذخیره شود.
+  function makeDemoCode(){
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let code = "SY-";
+    for(let i=0;i<6;i++) code += chars[Math.floor(Math.random()*chars.length)];
+    return code;
+  }
+  function copyText(text, button){
+    const done=()=>{const old=button.textContent;button.textContent="کپی شد ✓";setTimeout(()=>button.textContent=old,1300)};
+    if(navigator.clipboard && window.isSecureContext){navigator.clipboard.writeText(text).then(done);return;}
+    const field=document.createElement("textarea");field.value=text;document.body.appendChild(field);field.select();document.execCommand("copy");field.remove();done();
+  }
+  document.querySelectorAll(".choose").forEach(button=>{
+    button.addEventListener("click",()=>{
+      document.getElementById("product").value=button.dataset.product;
+      document.getElementById("order").scrollIntoView({behavior:"smooth"});
+    });
+  });
+  document.getElementById("copyOrder").addEventListener("click",event=>{
+    copyText(document.getElementById("orderCode").textContent,event.currentTarget);
+  });
+  document.getElementById("orderForm").addEventListener("submit",event=>{
+    event.preventDefault();
+    const product=document.getElementById("product").value;
+    const name=document.getElementById("name").value.trim();
+    const phone=document.getElementById("phone").value.trim();
+    if(!product || !name || !phone || !document.getElementById("terms").checked)return;
+    const code=makeDemoCode();
+    document.getElementById("orderCode").textContent=code;
+    document.getElementById("orderInfo").textContent=`${name} عزیز، درخواست نمایشی «${product}» ثبت شد. شماره تماس: ${phone}`;
+    document.getElementById("result").style.display="block";
+    document.getElementById("result").scrollIntoView({behavior:"smooth"});
+  });
+</script>
+</body>
+</html>
