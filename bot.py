@@ -988,3 +988,1405 @@ async def save_answer(query, context, index, option_index, source):
             context,
             index + 1,
         )
+
+# ==================================================
+# نمایش خلاصه اطلاعات مشتری
+# ==================================================
+
+async def show_review(chat_id, context):
+    flow = context.user_data.get("form")
+
+    if not flow:
+        return
+
+    contact = flow["contact"]
+    questions = get_questions(flow["kind"])
+
+    lines = [
+        f"خلاصه درخواست {get_form_title(flow['kind'])}",
+        "",
+        "اطلاعات تماس:",
+        f"نام و نام خانوادگی: {contact.get('full_name', '')}",
+        f"شماره تماس: {contact.get('phone', '')}",
+        "",
+        f"شناسه عددی تلگرام: {flow.get('user_id', '')}",
+        "",
+        "پاسخ‌های شما:",
+        "",
+    ]
+
+    for index, question in enumerate(questions):
+        lines.append(question["text"])
+        lines.append(
+            f"پاسخ: {flow['answers'].get(index, 'ثبت نشده')}"
+        )
+        lines.append("")
+
+    lines.append(
+        "لطفاً اطلاعات را بررسی کنید. در صورت تأیید، درخواست را برای بررسی ارسال کنید."
+    )
+
+    keyboard = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "ارسال درخواست",
+                callback_data="review:send",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "ویرایش اطلاعات",
+                callback_data="review:edit",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "لغو فرم",
+                callback_data="form:cancel",
+            )
+        ],
+    ])
+
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text="\n".join(lines),
+        reply_markup=keyboard,
+    )
+
+
+# ==================================================
+# نمایش بخش‌های قابل ویرایش برای مشتری
+# ==================================================
+
+async def show_customer_edit_menu(query, context):
+    flow = context.user_data.get("form")
+
+    if not flow:
+        await query.answer(
+            "فرم فعالی برای ویرایش وجود ندارد.",
+            show_alert=True,
+        )
+        return
+
+    keyboard = [
+        [
+            InlineKeyboardButton(
+                "ویرایش نام و نام خانوادگی",
+                callback_data="edit:full_name",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "ویرایش شماره تماس",
+                callback_data="edit:phone",
+            )
+        ],
+    ]
+
+    for index, question in enumerate(get_questions(flow["kind"])):
+        keyboard.append([
+            InlineKeyboardButton(
+                f"ویرایش: {question['text'][:35]}",
+                callback_data=f"edit:answer:{index}",
+            )
+        ])
+
+    keyboard.append([
+        InlineKeyboardButton(
+            "بازگشت به خلاصه",
+            callback_data="review:back",
+        )
+    ])
+
+    await query.answer()
+
+    await query.edit_message_text(
+        "لطفاً بخشی را که قصد اصلاح آن را دارید انتخاب کنید:",
+        reply_markup=InlineKeyboardMarkup(keyboard),
+    )
+
+
+# ==================================================
+# شروع ویرایش اطلاعات مشتری
+# ==================================================
+
+async def start_customer_edit(query, context, request_id):
+    request = get_request(request_id)
+
+    if not request:
+        await query.answer(
+            "درخواست موردنظر پیدا نشد.",
+            show_alert=True,
+        )
+        return
+
+    if request["user_id"] != query.from_user.id:
+        await query.answer(
+            "این درخواست متعلق به حساب شما نیست.",
+            show_alert=True,
+        )
+        return
+
+    if request["status"] != "needs_edit":
+        await query.answer(
+            "این درخواست در حال حاضر نیاز به ویرایش ندارد.",
+            show_alert=True,
+        )
+        return
+
+    context.user_data.clear()
+
+    flow = {
+        "kind": request["kind"],
+        "contact": request["contact"],
+        "answers": request["answers"],
+        "request_id": request_id,
+        "user_id": query.from_user.id,
+        "awaiting": None,
+        "editing": False,
+        "editing_contact": False,
+        "other_question": None,
+        "other_mode": None,
+    }
+
+    context.user_data["form"] = flow
+
+    edit_index = request.get("edit_index")
+
+    await query.answer()
+
+    if edit_index == -1:
+        flow["awaiting"] = "full_name"
+        flow["editing_contact"] = True
+
+        await query.edit_message_text(
+            "مدیر درخواست اصلاح نام و نام خانوادگی را ثبت کرده است.\n\n"
+            "لطفاً نام و نام خانوادگی صحیح خود را در یک پیام وارد کنید."
+        )
+        return
+
+    if edit_index == -2:
+        flow["awaiting"] = "phone"
+        flow["editing_contact"] = True
+
+        await query.edit_message_text(
+            "مدیر درخواست اصلاح شماره تماس را ثبت کرده است.\n\n"
+            "لطفاً شماره تماس صحیح خود را وارد کنید."
+        )
+        return
+
+    if edit_index is None or not 0 <= edit_index < len(get_questions(flow["kind"])):
+        await query.edit_message_text(
+            "بخش موردنظر برای اصلاح مشخص نشده است. لطفاً با پشتیبانی تماس بگیرید."
+        )
+        return
+
+    flow["editing"] = True
+    flow["answers"].pop(edit_index, None)
+
+    await query.edit_message_text(
+        "مدیر درخواست اصلاح بخش زیر را ثبت کرده است:\n\n"
+        f"{get_questions(flow['kind'])[edit_index]['text']}\n\n"
+        "لطفاً پاسخ جدید را انتخاب کنید."
+    )
+
+    await send_question(
+        query.message.chat_id,
+        context,
+        edit_index,
+    )
+
+
+# ==================================================
+# تولید متن درخواست برای مدیر
+# ==================================================
+
+def build_admin_request_text(request):
+    contact = request["contact"]
+    questions = get_questions(request["kind"])
+
+    user_id = request["user_id"]
+    username = request.get("username") or "ثبت نشده"
+
+    lines = [
+        f"درخواست جدید {get_form_title(request['kind'])}",
+        "",
+        f"کد پیگیری: {request['tracking_code']}",
+        f"شناسه درخواست: {request['id']}",
+        "",
+        "اطلاعات مشتری:",
+        f"نام و نام خانوادگی: {contact.get('full_name', '')}",
+        f"شماره تماس: {contact.get('phone', '')}",
+        f"شناسه عددی تلگرام: {user_id}",
+        f"نام کاربری تلگرام: {username}",
+        "",
+        "پاسخ‌های فرم:",
+        "",
+    ]
+
+    for index, question in enumerate(questions):
+        lines.append(question["text"])
+        lines.append(
+            f"پاسخ: {request['answers'].get(index, 'ثبت نشده')}"
+        )
+        lines.append("")
+
+    lines.append("وضعیت: در انتظار بررسی مدیر")
+
+    return "\n".join(lines)
+
+
+# ==================================================
+# ارسال درخواست برای مدیر
+# ==================================================
+
+async def send_request_to_admin(context, request_id):
+    request = get_request(request_id)
+
+    if not request:
+        raise RuntimeError("درخواست پیدا نشد.")
+
+    keyboard = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "تأیید درخواست",
+                callback_data=f"admin:approve:{request_id}",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "رد درخواست",
+                callback_data=f"admin:reject:{request_id}",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "درخواست ویرایش",
+                callback_data=f"admin:edit:{request_id}",
+            )
+        ],
+    ])
+
+    await context.bot.send_message(
+        chat_id=ADMIN_ID,
+        text=build_admin_request_text(request),
+        reply_markup=keyboard,
+    )
+
+
+# ==================================================
+# ارسال نتیجه بررسی برای مشتری
+# ==================================================
+
+async def notify_customer(context, request, message, show_edit=False):
+    keyboard = []
+
+    if show_edit:
+        keyboard.append([
+            InlineKeyboardButton(
+                "اصلاح اطلاعات درخواست",
+                callback_data=f"customer:edit:{request['id']}",
+            )
+        ])
+
+    keyboard.append([
+        InlineKeyboardButton(
+            "بازگشت به منوی اصلی",
+            callback_data="menu:home",
+        )
+    ])
+
+    await context.bot.send_message(
+        chat_id=request["user_id"],
+        text=message,
+        reply_markup=InlineKeyboardMarkup(keyboard),
+    )
+
+
+# ==================================================
+# ارسال نهایی فرم توسط مشتری
+# ==================================================
+
+async def submit_request(query, context):
+    flow = context.user_data.get("form")
+
+    if not flow:
+        await query.answer(
+            "فرم فعالی وجود ندارد.",
+            show_alert=True,
+        )
+        return
+
+    questions = get_questions(flow["kind"])
+
+    if not flow["contact"].get("full_name") or not flow["contact"].get("phone"):
+        await query.answer(
+            "اطلاعات تماس کامل نیست.",
+            show_alert=True,
+        )
+        return
+
+    for index in range(len(questions)):
+        if not flow["answers"].get(index):
+            await query.answer(
+                "لطفاً به همه سؤال‌ها پاسخ دهید.",
+                show_alert=True,
+            )
+            return
+
+    user = query.from_user
+
+    username = (
+        f"@{user.username}"
+        if user.username
+        else None
+    )
+
+    await query.answer("در حال ارسال درخواست...")
+
+    try:
+        # در صورت ویرایش، همان درخواست قبلی به‌روزرسانی می‌شود.
+        request_id = save_request(
+            user_id=user.id,
+            username=username,
+            kind=flow["kind"],
+            contact=flow["contact"],
+            answers=flow["answers"],
+            request_id=flow.get("request_id"),
+        )
+
+        flow["request_id"] = request_id
+
+        await send_request_to_admin(
+            context,
+            request_id,
+        )
+
+        request = get_request(request_id)
+
+    except Exception:
+        logger.exception("ارسال درخواست ناموفق بود.")
+
+        await query.message.reply_text(
+            "متأسفانه ارسال درخواست انجام نشد. لطفاً کمی بعد دوباره تلاش کنید."
+        )
+        return
+
+    context.user_data.pop("form", None)
+
+    try:
+        await query.edit_message_text(
+            "درخواست شما با موفقیت برای بررسی ارسال شد.\n\n"
+            f"کد پیگیری: {request['tracking_code']}\n\n"
+            "لطفاً کد پیگیری را نگهداری کنید. نتیجه بررسی از طریق همین ربات اطلاع‌رسانی خواهد شد."
+        )
+    except Exception:
+        await query.message.reply_text(
+            "درخواست شما ارسال شد.\n"
+            f"کد پیگیری: {request['tracking_code']}"
+        )
+
+
+# ==================================================
+# تأیید درخواست توسط مدیر
+# ==================================================
+
+async def admin_approve(query, context, request_id):
+    if not is_admin(query.from_user.id):
+        await query.answer(
+            "دسترسی مجاز نیست.",
+            show_alert=True,
+        )
+        return
+
+    request = get_request(request_id)
+
+    if not request or request["status"] != "pending":
+        await query.answer(
+            "این درخواست قبلاً بررسی شده یا وجود ندارد.",
+            show_alert=True,
+        )
+        return
+
+    set_request_status(
+        request_id,
+        "approved",
+    )
+
+    await query.answer("درخواست تأیید شد.")
+
+    await query.edit_message_text(
+        f"درخواست {request_id} تأیید شد."
+    )
+
+    try:
+        await notify_customer(
+            context,
+            request,
+            "درخواست شما توسط مدیر بررسی و تأیید شد.\n\n"
+            f"کد پیگیری: {request['tracking_code']}\n\n"
+            "از اعتماد شما به سایت‌یار سپاسگزاریم.",
+        )
+    except Exception:
+        logger.exception("اطلاع‌رسانی تأیید به مشتری ناموفق بود.")
+
+
+# ==================================================
+# درخواست رد با ذکر دلیل
+# ==================================================
+
+async def admin_reject_start(query, context, request_id):
+    if not is_admin(query.from_user.id):
+        await query.answer(
+            "دسترسی مجاز نیست.",
+            show_alert=True,
+        )
+        return
+
+    request = get_request(request_id)
+
+    if not request or request["status"] != "pending":
+        await query.answer(
+            "این درخواست قابل بررسی نیست.",
+            show_alert=True,
+        )
+        return
+
+    context.user_data["reject_request_id"] = request_id
+
+    await query.answer()
+
+    await query.message.reply_text(
+        "لطفاً دلیل رد درخواست را به‌صورت محترمانه و روشن در یک پیام بنویسید.\n\n"
+        "این توضیح برای مشتری ارسال خواهد شد."
+    )
+
+
+async def handle_admin_reject_reason(update, context, text):
+    request_id = context.user_data.get("reject_request_id")
+
+    if not request_id:
+        return False
+
+    if not is_admin(update.effective_user.id):
+        return False
+
+    reason = text.strip()
+
+    if len(reason) < 5 or len(reason) > 1000:
+        await update.message.reply_text(
+            "لطفاً دلیل را با حداقل ۵ و حداکثر ۱۰۰۰ نویسه وارد کنید."
+        )
+        return True
+
+    request = get_request(request_id)
+
+    context.user_data.pop("reject_request_id", None)
+
+    if not request or request["status"] != "pending":
+        await update.message.reply_text(
+            "این درخواست دیگر در وضعیت قابل بررسی نیست."
+        )
+        return True
+
+    set_request_status(
+        request_id,
+        "rejected",
+        note=reason,
+    )
+
+    await update.message.reply_text(
+        "دلیل رد ثبت شد و درخواست به مشتری اطلاع‌رسانی می‌شود."
+    )
+
+    try:
+        await notify_customer(
+            context,
+            request,
+            "درخواست شما پس از بررسی مدیر تأیید نشد.\n\n"
+            f"دلیل اعلام‌شده:\n{reason}\n\n"
+            "در صورت نیاز می‌توانید با پشتیبانی سایت‌یار تماس بگیرید.",
+        )
+    except Exception:
+        logger.exception("اطلاع‌رسانی رد درخواست ناموفق بود.")
+
+    return True
+
+
+# ==================================================
+# انتخاب بخش موردنظر برای ویرایش توسط مدیر
+# ==================================================
+
+async def admin_edit_menu(query, context, request_id):
+    if not is_admin(query.from_user.id):
+        await query.answer(
+            "دسترسی مجاز نیست.",
+            show_alert=True,
+        )
+        return
+
+    request = get_request(request_id)
+
+    if not request or request["status"] != "pending":
+        await query.answer(
+            "این درخواست در وضعیت قابل ویرایش نیست.",
+            show_alert=True,
+        )
+        return
+
+    keyboard = [
+        [
+            InlineKeyboardButton(
+                "نام و نام خانوادگی",
+                callback_data=f"adminfield:{request_id}:-1",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "شماره تماس",
+                callback_data=f"adminfield:{request_id}:-2",
+            )
+        ],
+    ]
+
+    for index, question in enumerate(get_questions(request["kind"])):
+        keyboard.append([
+            InlineKeyboardButton(
+                question["text"][:45],
+                callback_data=f"adminfield:{request_id}:{index}",
+            )
+        ])
+
+    keyboard.append([
+        InlineKeyboardButton(
+            "بازگشت",
+            callback_data=f"admin:back:{request_id}",
+        )
+    ])
+
+    await query.answer()
+
+    await query.edit_message_text(
+        "لطفاً مشخص کنید کدام بخش باید توسط مشتری اصلاح شود:",
+        reply_markup=InlineKeyboardMarkup(keyboard),
+    )
+
+
+# ==================================================
+# ثبت بخش انتخاب‌شده توسط مدیر
+# ==================================================
+
+async def admin_select_edit_field(query, context, request_id, edit_index):
+    if not is_admin(query.from_user.id):
+        await query.answer(
+            "دسترسی مجاز نیست.",
+            show_alert=True,
+        )
+        return
+
+    request = get_request(request_id)
+
+    if not request or request["status"] != "pending":
+        await query.answer(
+            "این درخواست دیگر قابل ویرایش نیست.",
+            show_alert=True,
+        )
+        return
+
+    if edit_index < 0 and edit_index not in (-1, -2):
+        await query.answer(
+            "بخش انتخاب‌شده معتبر نیست.",
+            show_alert=True,
+        )
+        return
+
+    if edit_index >= len(get_questions(request["kind"])):
+        await query.answer(
+            "بخش انتخاب‌شده معتبر نیست.",
+            show_alert=True,
+        )
+        return
+
+    set_request_status(
+        request_id,
+        "needs_edit",
+        note="مدیر درخواست اصلاح یک بخش را ثبت کرده است.",
+        edit_index=edit_index,
+    )
+
+    await query.answer("بخش ویرایش ثبت شد.")
+
+    await query.edit_message_text(
+        "بخش موردنظر برای اصلاح ثبت شد.\n"
+        "درخواست اصلاح برای مشتری ارسال می‌شود."
+    )
+
+    if edit_index == -1:
+        field_title = "نام و نام خانوادگی"
+    elif edit_index == -2:
+        field_title = "شماره تماس"
+    else:
+        field_title = get_questions(request["kind"])[edit_index]["text"]
+
+    try:
+        await notify_customer(
+            context,
+            request,
+            "مدیر درخواست شما را بررسی کرده است و اصلاح یک بخش لازم است.\n\n"
+            f"بخش موردنیاز برای اصلاح:\n{field_title}\n\n"
+            "لطفاً دکمه زیر را انتخاب کنید و اطلاعات همان بخش را اصلاح کنید.",
+            show_edit=True,
+        )
+    except Exception:
+        logger.exception("ارسال درخواست اصلاح به مشتری ناموفق بود.")
+
+
+# ==================================================
+# نمایش وضعیت درخواست
+# ==================================================
+
+def request_status_text(request):
+    statuses = {
+        "pending": "در انتظار بررسی مدیر",
+        "approved": "تأیید شده",
+        "rejected": "رد شده",
+        "needs_edit": "در انتظار اصلاح اطلاعات توسط شما",
+        "cancelled": "لغو شده",
+    }
+
+    status = statuses.get(
+        request["status"],
+        "نامشخص",
+    )
+
+    text = (
+        "وضعیت درخواست شما\n\n"
+        f"کد پیگیری: {request['tracking_code']}\n"
+        f"نوع درخواست: {get_form_title(request['kind'])}\n"
+        f"وضعیت: {status}"
+    )
+
+    if request.get("admin_note"):
+        text += (
+            "\n\nتوضیحات مدیر:\n"
+            f"{request['admin_note']}"
+        )
+
+    return text
+
+
+# ==================================================
+# پیگیری سفارش با کد پنج‌کاراکتری
+# ==================================================
+
+async def track_request(update, context, code):
+    code = normalize_digits(code.strip().upper())
+
+    if not re.fullmatch(r"[A-Z0-9]{5}", code):
+        await update.message.reply_text(
+            "کد پیگیری باید دقیقاً پنج کاراکتر انگلیسی یا عدد باشد."
+        )
+        return
+
+    request = get_request_by_code(code)
+
+    if not request:
+        await update.message.reply_text(
+            "درخواستی با این کد پیدا نشد. لطفاً کد را بررسی کنید."
+        )
+        return
+
+    if request["user_id"] != update.effective_user.id:
+        await update.message.reply_text(
+            "این کد پیگیری متعلق به حساب تلگرام دیگری است."
+        )
+        return
+
+    await update.message.reply_text(
+        request_status_text(request)
+    )
+
+# ==================================================
+# مدیریت پیام‌های متنی
+# ==================================================
+
+async def handle_text(update, context):
+    if not update.message:
+        return
+
+    text = update.message.text.strip()
+
+    if not text:
+        return
+
+    # ابتدا دریافت دلیل رد درخواست توسط مدیر
+    if is_admin(update.effective_user.id):
+        handled = await handle_admin_reject_reason(
+            update,
+            context,
+            text,
+        )
+
+        if handled:
+            return
+
+    # دریافت توضیح دلخواه برای گزینه سایر
+    handled = await handle_custom_answer(
+        update,
+        context,
+        text,
+    )
+
+    if handled:
+        return
+
+    # دریافت نام کامل یا شماره تماس
+    handled = await handle_contact_text(
+        update,
+        context,
+        text,
+    )
+
+    if handled:
+        return
+
+    # دریافت کد پیگیری
+    if context.user_data.get("waiting_for_code"):
+        context.user_data["waiting_for_code"] = False
+
+        await track_request(
+            update,
+            context,
+            text,
+        )
+        return
+
+    await update.message.reply_text(
+        "برای استفاده از امکانات، لطفاً از منوی اصلی گزینه موردنظر را انتخاب کنید.\n\n"
+        "برای نمایش منو دستور /start را ارسال کنید."
+    )
+
+
+# ==================================================
+# مدیریت دکمه‌ها
+# ==================================================
+
+async def buttons(update, context):
+    query = update.callback_query
+    data = query.data or ""
+
+    # ------------------------------------------------
+    # دکمه‌های مدیر: تأیید
+    # ------------------------------------------------
+
+    if data.startswith("admin:approve:"):
+        try:
+            request_id = int(data.split(":")[2])
+        except (ValueError, IndexError):
+            await query.answer(
+                "شناسه درخواست معتبر نیست.",
+                show_alert=True,
+            )
+            return
+
+        await admin_approve(
+            query,
+            context,
+            request_id,
+        )
+        return
+
+    # ------------------------------------------------
+    # دکمه مدیر: رد درخواست
+    # ------------------------------------------------
+
+    if data.startswith("admin:reject:"):
+        try:
+            request_id = int(data.split(":")[2])
+        except (ValueError, IndexError):
+            await query.answer(
+                "شناسه درخواست معتبر نیست.",
+                show_alert=True,
+            )
+            return
+
+        await admin_reject_start(
+            query,
+            context,
+            request_id,
+        )
+        return
+
+    # ------------------------------------------------
+    # دکمه مدیر: انتخاب بخش برای ویرایش
+    # ------------------------------------------------
+
+    if data.startswith("admin:edit:"):
+        try:
+            request_id = int(data.split(":")[2])
+        except (ValueError, IndexError):
+            await query.answer(
+                "شناسه درخواست معتبر نیست.",
+                show_alert=True,
+            )
+            return
+
+        await admin_edit_menu(
+            query,
+            context,
+            request_id,
+        )
+        return
+
+    # ------------------------------------------------
+    # انتخاب بخش موردنظر برای ویرایش توسط مدیر
+    # ------------------------------------------------
+
+    if data.startswith("adminfield:"):
+        parts = data.split(":")
+
+        try:
+            request_id = int(parts[1])
+            edit_index = int(parts[2])
+        except (ValueError, IndexError):
+            await query.answer(
+                "اطلاعات انتخاب‌شده معتبر نیست.",
+                show_alert=True,
+            )
+            return
+
+        await admin_select_edit_field(
+            query,
+            context,
+            request_id,
+            edit_index,
+        )
+        return
+
+    # ------------------------------------------------
+    # بازگشت مدیر به درخواست
+    # ------------------------------------------------
+
+    if data.startswith("admin:back:"):
+        if not is_admin(query.from_user.id):
+            await query.answer(
+                "دسترسی مجاز نیست.",
+                show_alert=True,
+            )
+            return
+
+        try:
+            request_id = int(data.split(":")[2])
+        except (ValueError, IndexError):
+            await query.answer(
+                "شناسه درخواست معتبر نیست.",
+                show_alert=True,
+            )
+            return
+
+        request = get_request(request_id)
+
+        if not request or request["status"] != "pending":
+            await query.answer(
+                "این درخواست دیگر در انتظار بررسی نیست.",
+                show_alert=True,
+            )
+            return
+
+        keyboard = InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton(
+                    "تأیید درخواست",
+                    callback_data=f"admin:approve:{request_id}",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "رد درخواست",
+                    callback_data=f"admin:reject:{request_id}",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "درخواست ویرایش",
+                    callback_data=f"admin:edit:{request_id}",
+                )
+            ],
+        ])
+
+        await query.answer()
+
+        await query.edit_message_text(
+            build_admin_request_text(request),
+            reply_markup=keyboard,
+        )
+        return
+
+    # ------------------------------------------------
+    # ویرایش درخواست توسط مشتری
+    # ------------------------------------------------
+
+    if data.startswith("customer:edit:"):
+        try:
+            request_id = int(data.split(":")[2])
+        except (ValueError, IndexError):
+            await query.answer(
+                "شناسه درخواست معتبر نیست.",
+                show_alert=True,
+            )
+            return
+
+        await start_customer_edit(
+            query,
+            context,
+            request_id,
+        )
+        return
+
+    # ------------------------------------------------
+    # بررسی عضویت کانال
+    # ------------------------------------------------
+
+    if data == "membership:check":
+        await query.answer()
+
+        if await check_member(
+            query.from_user.id,
+            context,
+        ):
+            await show_menu(
+                query.message.chat_id,
+                context,
+                query=query,
+            )
+        else:
+            await show_membership(
+                query.message.chat_id,
+                context,
+                query=query,
+            )
+
+        return
+
+    # ------------------------------------------------
+    # بررسی عضویت برای سایر دکمه‌ها
+    # ------------------------------------------------
+
+    if not await check_member(
+        query.from_user.id,
+        context,
+    ):
+        await query.answer(
+            "لطفاً ابتدا عضو کانال شوید.",
+            show_alert=True,
+        )
+
+        await show_membership(
+            query.message.chat_id,
+            context,
+            query=query,
+        )
+        return
+
+    # ------------------------------------------------
+    # منوی اصلی
+    # ------------------------------------------------
+
+    if data == "menu:home":
+        await query.answer()
+
+        context.user_data.clear()
+
+        await show_menu(
+            query.message.chat_id,
+            context,
+            query=query,
+        )
+        return
+
+    # ------------------------------------------------
+    # شروع فرم طراحی سایت
+    # ------------------------------------------------
+
+    if data == "menu:site":
+        await query.answer()
+
+        context.user_data.clear()
+
+        await begin_form(
+            "site",
+            query.message.chat_id,
+            context,
+        )
+        return
+
+    # ------------------------------------------------
+    # شروع فرم ساخت ربات
+    # ------------------------------------------------
+
+    if data == "menu:bot":
+        await query.answer()
+
+        context.user_data.clear()
+
+        await begin_form(
+            "bot",
+            query.message.chat_id,
+            context,
+        )
+        return
+
+    # ------------------------------------------------
+    # پیگیری سفارش
+    # ------------------------------------------------
+
+    if data == "menu:track":
+        context.user_data.clear()
+        context.user_data["waiting_for_code"] = True
+
+        await query.answer()
+
+        await query.edit_message_text(
+            "بخش پیگیری سفارش\n\n"
+            "لطفاً کد پنج‌کاراکتری پیگیری خود را وارد کنید:"
+        )
+        return
+
+    # ------------------------------------------------
+    # تکمیل سفارش
+    # ------------------------------------------------
+
+    if data == "menu:complete":
+        await query.answer(
+            "این بخش در به‌روزرسانی‌های بعدی فعال می‌شود.",
+            show_alert=True,
+        )
+        return
+
+    # ------------------------------------------------
+    # گزینه‌های بیشتر برای «سایر»
+    # ------------------------------------------------
+
+    if data.startswith("other:show:"):
+        try:
+            index = int(data.split(":")[2])
+        except (ValueError, IndexError):
+            await query.answer(
+                "سؤال معتبر نیست.",
+                show_alert=True,
+            )
+            return
+
+        await show_other_options(
+            query,
+            context,
+            index,
+        )
+        return
+
+    # ------------------------------------------------
+    # بازگشت از گزینه‌های بیشتر
+    # ------------------------------------------------
+
+    if data.startswith("other:back:"):
+        try:
+            index = int(data.split(":")[2])
+        except (ValueError, IndexError):
+            await query.answer(
+                "سؤال معتبر نیست.",
+                show_alert=True,
+            )
+            return
+
+        await back_to_question_options(
+            query,
+            context,
+            index,
+        )
+        return
+
+    # ------------------------------------------------
+    # ورود توضیح دلخواه برای گزینه سایر
+    # ------------------------------------------------
+
+    if data.startswith("other:custom:"):
+        try:
+            index = int(data.split(":")[2])
+        except (ValueError, IndexError):
+            await query.answer(
+                "سؤال معتبر نیست.",
+                show_alert=True,
+            )
+            return
+
+        flow = context.user_data.get("form")
+
+        if not flow:
+            await query.answer(
+                "فرم فعالی وجود ندارد.",
+                show_alert=True,
+            )
+            return
+
+        flow["other_question"] = index
+        flow["awaiting"] = "custom_answer"
+
+        await query.answer()
+
+        await query.edit_message_text(
+            "لطفاً توضیح دلخواه خود را وارد کنید.\n\n"
+            "توضیح شما باید حداکثر ۵۰۰ نویسه باشد."
+        )
+        return
+
+    # ------------------------------------------------
+    # ثبت پاسخ سؤال
+    # ------------------------------------------------
+
+    if data.startswith("answer:"):
+        parts = data.split(":")
+
+        if len(parts) != 4:
+            await query.answer(
+                "گزینه معتبر نیست.",
+                show_alert=True,
+            )
+            return
+
+        try:
+            index = int(parts[1])
+            option_index = int(parts[2])
+        except ValueError:
+            await query.answer(
+                "گزینه معتبر نیست.",
+                show_alert=True,
+            )
+            return
+
+        source = parts[3]
+
+        if source not in ("main", "extra"):
+            await query.answer(
+                "گزینه معتبر نیست.",
+                show_alert=True,
+            )
+            return
+
+        await save_answer(
+            query,
+            context,
+            index,
+            option_index,
+            source,
+        )
+        return
+
+    # ------------------------------------------------
+    # نمایش منوی ویرایش مشتری
+    # ------------------------------------------------
+
+    if data == "review:edit":
+        await show_customer_edit_menu(
+            query,
+            context,
+        )
+        return
+
+    # ------------------------------------------------
+    # بازگشت به خلاصه فرم
+    # ------------------------------------------------
+
+    if data == "review:back":
+        await query.answer()
+
+        await show_review(
+            query.message.chat_id,
+            context,
+        )
+        return
+
+    # ------------------------------------------------
+    # ارسال درخواست برای مدیر
+    # ------------------------------------------------
+
+    if data == "review:send":
+        await submit_request(
+            query,
+            context,
+        )
+        return
+
+    # ------------------------------------------------
+    # ویرایش نام کامل
+    # ------------------------------------------------
+
+    if data == "edit:full_name":
+        flow = context.user_data.get("form")
+
+        if not flow:
+            await query.answer(
+                "فرم فعالی وجود ندارد.",
+                show_alert=True,
+            )
+            return
+
+        flow["awaiting"] = "full_name"
+        flow["editing_contact"] = True
+
+        await query.answer()
+
+        await query.edit_message_text(
+            "لطفاً نام و نام خانوادگی صحیح خود را در یک پیام وارد کنید:"
+        )
+        return
+
+    # ------------------------------------------------
+    # ویرایش شماره تماس
+    # ------------------------------------------------
+
+    if data == "edit:phone":
+        flow = context.user_data.get("form")
+
+        if not flow:
+            await query.answer(
+                "فرم فعالی وجود ندارد.",
+                show_alert=True,
+            )
+            return
+
+        flow["awaiting"] = "phone"
+        flow["editing_contact"] = True
+
+        await query.answer()
+
+        await query.edit_message_text(
+            "لطفاً شماره تماس جدید خود را وارد کنید:"
+        )
+        return
+
+    # ------------------------------------------------
+    # ویرایش پاسخ سؤال
+    # ------------------------------------------------
+
+    if data.startswith("edit:answer:"):
+        try:
+            index = int(data.split(":")[2])
+        except (ValueError, IndexError):
+            await query.answer(
+                "بخش انتخاب‌شده معتبر نیست.",
+                show_alert=True,
+            )
+            return
+
+        flow = context.user_data.get("form")
+
+        if not flow:
+            await query.answer(
+                "فرم فعالی وجود ندارد.",
+                show_alert=True,
+            )
+            return
+
+        questions = get_questions(flow["kind"])
+
+        if not 0 <= index < len(questions):
+            await query.answer(
+                "بخش انتخاب‌شده معتبر نیست.",
+                show_alert=True,
+            )
+            return
+
+        flow["editing"] = True
+        flow["answers"].pop(index, None)
+
+        await query.answer()
+
+        await query.edit_message_text(
+            "لطفاً پاسخ جدید این بخش را انتخاب کنید:"
+        )
+
+        await send_question(
+            query.message.chat_id,
+            context,
+            index,
+        )
+        return
+
+    # ------------------------------------------------
+    # لغو فرم
+    # ------------------------------------------------
+
+    if data == "form:cancel":
+        context.user_data.clear()
+
+        await query.answer()
+
+        await show_menu(
+            query.message.chat_id,
+            context,
+            query=query,
+        )
+        return
+
+    await query.answer(
+        "این گزینه معتبر نیست.",
+        show_alert=True,
+    )
+
+
+# ==================================================
+# مدیریت خطاها
+# ==================================================
+
+async def error_handler(update, context):
+    logger.error(
+        "خطای ربات:",
+        exc_info=context.error,
+    )
+
+
+# ==================================================
+# اجرای ربات
+# ==================================================
+
+def main():
+    init_db()
+
+    application = (
+        Application.builder()
+        .token(BOT_TOKEN)
+        .build()
+    )
+
+    application.add_handler(
+        CommandHandler("start", start)
+    )
+
+    application.add_handler(
+        CommandHandler("cancel", cancel)
+    )
+
+    application.add_handler(
+        CallbackQueryHandler(buttons)
+    )
+
+    application.add_handler(
+        MessageHandler(
+            filters.TEXT & ~filters.COMMAND,
+            handle_text,
+        )
+    )
+
+    application.add_error_handler(
+        error_handler
+    )
+
+    logger.info("SiteYar Bot is starting...")
+
+    application.run_polling(
+        drop_pending_updates=True
+    )
+
+
+if __name__ == "__main__":
+    main()
