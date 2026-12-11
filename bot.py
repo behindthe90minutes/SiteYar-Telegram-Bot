@@ -1,6 +1,7 @@
 
-import logging
 import os
+import re
+import secrets
 
 from telegram import (
     Update,
@@ -16,35 +17,34 @@ from telegram.ext import (
     filters,
 )
 
-# ================= تنظیمات =================
+
+# ==================================================
+# تنظیمات
+# ==================================================
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 
-CHANNEL_USERNAME = "@Behindthe90Minutes"
+CHANNEL_ID = "@Behindthe90Minutes"
 CHANNEL_LINK = "https://t.me/Behindthe90Minutes"
 
-SITE_LINK = "https://YOUR-WEBSITE-ADDRESS"
-
-logging.basicConfig(
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    level=logging.INFO,
-)
-
-logger = logging.getLogger(__name__)
+SAMPLE_SITE = "https://behindthe90minutes.github.io/Amiri/"
 
 
-# ================= اطلاعات موقت =================
+if not BOT_TOKEN:
+    raise RuntimeError("BOT_TOKEN در Secrets تنظیم نشده است.")
 
-code_requests = {}
-next_request_id = 1
+if ADMIN_ID == 0:
+    raise RuntimeError("ADMIN_ID در Secrets تنظیم نشده است.")
 
 
-# ================= سوالات طراحی سایت =================
+# ==================================================
+# سوالات طراحی سایت
+# ==================================================
 
 SITE_QUESTIONS = [
     {
-        "title": "۱. چه نوع سایتی می‌خواهید؟",
+        "text": "چه نوع سایتی می‌خواهید؟",
         "options": [
             "فروشگاهی",
             "شرکتی",
@@ -52,46 +52,50 @@ SITE_QUESTIONS = [
             "آموزشی",
             "خبری",
             "خدماتی",
-            "سایر",
+            "سایر موارد",
         ],
     },
     {
-        "title": "۲. زمینه فعالیت شما چیست؟",
+        "type": "sample",
+        "text": "برای مشاهده نمونه سایت، از دکمه زیر استفاده کنید.",
+    },
+    {
+        "text": "زمینه فعالیت سایت شما چیست؟",
         "options": [
             "پوشاک و مد",
-            "مواد غذایی",
+            "غذا و خوراکی",
             "فناوری و کامپیوتر",
             "آموزش",
             "خدمات فنی",
             "هنر و سرگرمی",
-            "سایر",
+            "سایر موارد",
         ],
     },
     {
-        "title": "۳. هدف اصلی شما از داشتن سایت چیست؟",
+        "text": "هدف اصلی شما از داشتن سایت چیست؟",
         "options": [
             "فروش محصولات",
-            "معرفی شرکت یا مجموعه",
+            "معرفی شرکت",
             "معرفی خدمات",
             "آموزش آنلاین",
-            "اطلاع‌رسانی",
-            "سایر",
+            "انتشار اطلاعات",
+            "سایر موارد",
         ],
     },
     {
-        "title": "۴. چه بخش‌هایی در سایت نیاز دارید؟",
+        "text": "چه بخش‌هایی در سایت نیاز دارید؟",
         "options": [
             "صفحه اصلی و درباره ما",
             "محصولات و خدمات",
             "تماس با ما",
-            "وبلاگ و مقالات",
+            "وبلاگ",
             "گالری تصاویر",
             "همه موارد",
-            "سایر",
+            "سایر موارد",
         ],
     },
     {
-        "title": "۵. چه محصول یا خدماتی ارائه می‌کنید؟",
+        "text": "چه چیزی ارائه می‌کنید؟",
         "options": [
             "محصولات فیزیکی",
             "محصولات دیجیتال",
@@ -99,50 +103,60 @@ SITE_QUESTIONS = [
             "دوره‌های آموزشی",
             "مشاوره",
             "ترکیبی از موارد بالا",
-            "سایر",
+            "سایر موارد",
         ],
     },
     {
-        "title": "۶. چه سبک طراحی‌ای می‌پسندید؟",
+        "text": "چه سبکی برای طراحی سایت دوست دارید؟",
         "options": [
-            "ساده و مینیمال",
-            "مدرن و حرفه‌ای",
-            "رسمی و شرکتی",
-            "رنگی و خلاقانه",
+            "مینیمال",
+            "مدرن",
+            "رسمی",
+            "رنگارنگ",
             "لوکس",
             "فرقی ندارد",
         ],
     },
     {
-        "title": "۷. چه امکاناتی برای سایت می‌خواهید؟",
+        "text": "چه امکاناتی برای سایت نیاز دارید؟",
         "options": [
-            "سبد خرید و پرداخت آنلاین",
+            "سبد خرید و پرداخت",
             "پنل مدیریت",
             "ثبت‌نام و ورود کاربران",
-            "فرم تماس و ثبت درخواست",
-            "جست‌وجوی محصولات",
-            "چند مورد از این‌ها",
-            "هنوز نمی‌دانم",
+            "فرم تماس",
+            "جستجو",
+            "ترکیبی از موارد بالا",
+            "اطلاع ندارم",
         ],
     },
     {
-        "title": "۸. بودجه تقریبی شما چقدر است؟",
+        "text": "بودجه تقریبی شما برای طراحی سایت چقدر است؟",
         "options": [
             "اقتصادی",
             "متوسط",
             "حرفه‌ای",
-            "بیش از حد معمول",
+            "بالاتر",
             "هنوز مشخص نیست",
+        ],
+    },
+    {
+        "text": "چیز دیگری می‌خواهید؟",
+        "kind": "extra",
+        "options": [
+            "حرفی ندارم",
+            "حرفی دارم",
         ],
     },
 ]
 
 
-# ================= سوالات ساخت ربات =================
+# ==================================================
+# سوالات ساخت ربات
+# ==================================================
 
 BOT_QUESTIONS = [
     {
-        "title": "۱. چه نوع رباتی می‌خواهید؟",
+        "text": "چه نوع رباتی می‌خواهید؟",
         "options": [
             "ربات فروشگاهی",
             "ربات پشتیبانی",
@@ -153,656 +167,1407 @@ BOT_QUESTIONS = [
         ],
     },
     {
-        "title": "۲. هدف اصلی ربات چیست؟",
+        "text": "هدف اصلی ربات شما چیست؟",
         "options": [
             "فروش محصولات",
             "پاسخ‌گویی خودکار",
-            "ثبت سفارش مشتریان",
+            "ثبت سفارش",
             "مدیریت کاربران",
-            "ارسال پیام و اطلاع‌رسانی",
+            "ارسال اطلاعیه",
             "سرگرمی و خدمات",
-            "سایر",
+            "سایر موارد",
         ],
     },
     {
-        "title": "۳. ربات برای چه افرادی استفاده می‌شود؟",
+        "text": "ربات برای چه کسانی استفاده می‌شود؟",
         "options": [
             "مشتریان",
-            "اعضای یک گروه",
-            "اعضای یک کانال",
-            "کارمندان مجموعه",
-            "استفاده عمومی",
+            "اعضای گروه",
+            "اعضای کانال",
+            "کارمندان",
+            "عموم کاربران",
         ],
     },
     {
-        "title": "۴. چه امکاناتی برای ربات نیاز دارید؟",
+        "text": "چه امکاناتی برای ربات می‌خواهید؟",
         "options": [
             "دکمه‌های شیشه‌ای",
-            "فرم و پرسش‌وپاسخ",
+            "فرم دریافت اطلاعات",
             "پنل مدیریت",
-            "ارسال پیام خودکار",
+            "پیام‌های خودکار",
             "پرداخت آنلاین",
-            "سیستم ثبت سفارش",
-            "ترکیبی از چند مورد",
+            "سیستم سفارش‌گیری",
+            "ترکیبی از موارد بالا",
         ],
     },
     {
-        "title": "۵. آیا ربات باید به سرویس دیگری متصل شود؟",
+        "text": "ربات به چه سرویس‌هایی متصل شود؟",
         "options": [
             "درگاه پرداخت",
             "سایت یا فروشگاه",
             "کانال تلگرام",
             "پایگاه داده",
-            "چند سرویس مختلف",
-            "خیر",
-            "هنوز نمی‌دانم",
+            "چند مورد",
+            "هیچ‌کدام",
+            "هنوز مشخص نیست",
         ],
     },
     {
-        "title": "۶. بودجه تقریبی شما چقدر است؟",
+        "text": "بودجه تقریبی شما برای ساخت ربات چقدر است؟",
         "options": [
             "اقتصادی",
             "متوسط",
             "حرفه‌ای",
-            "بیش از حد معمول",
+            "بالاتر",
             "هنوز مشخص نیست",
+        ],
+    },
+    {
+        "text": "چیز دیگری می‌خواهید؟",
+        "kind": "extra",
+        "options": [
+            "حرفی ندارم",
+            "حرفی دارم",
         ],
     },
 ]
 
 
-# ================= منوی اصلی =================
+# ==================================================
+# ابزارهای عمومی
+# ==================================================
 
-def main_menu():
-    keyboard = [
-        [
-            InlineKeyboardButton(
-                "🌐 طراحی سایت",
-                callback_data="design_site"
-            ),
-            InlineKeyboardButton(
-                "🤖 ساخت ربات",
-                callback_data="make_bot"
-            ),
-        ],
-        [
-            InlineKeyboardButton(
-                "📝 ثبت سفارش",
-                callback_data="empty_order"
-            ),
-            InlineKeyboardButton(
-                "✅ تکمیل سفارش",
-                callback_data="complete_order"
-            ),
-        ],
-    ]
+def normalize_digits(value: str) -> str:
+    """تبدیل اعداد فارسی و عربی به انگلیسی."""
 
-    return InlineKeyboardMarkup(keyboard)
+    persian = "۰۱۲۳۴۵۶۷۸۹"
+    arabic = "٠١٢٣٤٥٦٧٨٩"
+    english = "0123456789"
+
+    for old, new in zip(persian, english):
+        value = value.replace(old, new)
+
+    for old, new in zip(arabic, english):
+        value = value.replace(old, new)
+
+    return value
 
 
-# ================= عضویت کانال =================
+def clean_phone(value: str):
+    value = normalize_digits(value.strip())
+    value = re.sub(r"[^\d+]", "", value)
 
-async def is_member(user_id, context):
+    if value.startswith("++"):
+        return None
+
+    digits = value.replace("+", "")
+
+    if not digits.isdigit():
+        return None
+
+    if not 8 <= len(digits) <= 15:
+        return None
+
+    return value
+
+
+def get_questions(flow):
+    if flow["kind"] == "site":
+        return SITE_QUESTIONS
+
+    return BOT_QUESTIONS
+
+
+def get_form_title(flow):
+    if flow["kind"] == "site":
+        return "طراحی سایت"
+
+    return "ساخت ربات"
+
+
+# ==================================================
+# بررسی عضویت کانال
+# ==================================================
+
+async def check_member(
+    user_id: int,
+    context: ContextTypes.DEFAULT_TYPE,
+) -> bool:
+
+    if context.user_data.get("member_verified"):
+        return True
+
     try:
         member = await context.bot.get_chat_member(
-            CHANNEL_USERNAME,
-            user_id,
+            chat_id=CHANNEL_ID,
+            user_id=user_id,
         )
 
-        return member.status in (
-            "member",
-            "administrator",
-            "creator",
+        is_member = (
+            member.status in ("member", "administrator", "creator")
+            or getattr(member, "is_member", False)
         )
+
+        if is_member:
+            context.user_data["member_verified"] = True
+
+        return is_member
 
     except Exception:
-        logger.exception("Membership check failed")
         return False
 
 
-async def show_membership(update, context):
-    keyboard = [
+async def show_membership(
+    chat_id: int,
+    context: ContextTypes.DEFAULT_TYPE,
+    query=None,
+):
+
+    text = (
+        "برای استفاده از ربات ابتدا عضو کانال ما شوید.\n\n"
+        "بعد از عضویت، روی دکمه بررسی عضویت بزنید."
+    )
+
+    keyboard = InlineKeyboardMarkup([
         [
             InlineKeyboardButton(
-                "📢 عضویت در کانال",
+                "عضویت در کانال",
                 url=CHANNEL_LINK,
             )
         ],
         [
             InlineKeyboardButton(
-                "✅ بررسی عضویت",
-                callback_data="check_member",
+                "بررسی عضویت",
+                callback_data="membership:check",
             )
         ],
-    ]
+    ])
+
+    if query:
+        try:
+            await query.edit_message_text(
+                text,
+                reply_markup=keyboard,
+            )
+            return
+        except Exception:
+            pass
+
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text=text,
+        reply_markup=keyboard,
+    )
+
+
+# ==================================================
+# منوی اصلی
+# ==================================================
+
+async def show_menu(chat_id, context, query=None):
 
     text = (
-        "برای استفاده از ربات ابتدا در کانال ما عضو شوید.\n\n"
-        "پس از عضویت، روی دکمه بررسی عضویت بزنید."
+        "سلام! به ربات سایت‌یار خوش آمدید 🤖\n\n"
+        "یکی از گزینه‌های زیر را انتخاب کنید:"
     )
 
-    if update.callback_query:
-        await update.callback_query.message.reply_text(
-            text,
-            reply_markup=InlineKeyboardMarkup(keyboard),
-        )
-    else:
-        await update.message.reply_text(
-            text,
-            reply_markup=InlineKeyboardMarkup(keyboard),
-        )
-
-
-# ================= شروع ربات =================
-
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
-
-    context.user_data.clear()
-
-    # بررسی عضویت فقط هنگام شروع
-    if not await is_member(user_id, context):
-        context.user_data["member_verified"] = False
-        await show_membership(update, context)
-        return
-
-    context.user_data["member_verified"] = True
-
-    await update.message.reply_text(
-        "سلام! 👋\n\n"
-        "به ربات سایت‌یار خوش آمدید.\n"
-        "لطفاً یکی از گزینه‌های زیر را انتخاب کنید:",
-        reply_markup=main_menu(),
-    )
-
-
-# ================= شروع فرم طراحی سایت یا ربات =================
-
-async def start_form(query, context, form_type):
-    if form_type == "site":
-        questions = SITE_QUESTIONS
-        title = "🌐 فرم درخواست طراحی سایت"
-
-    else:
-        questions = BOT_QUESTIONS
-        title = "🤖 فرم درخواست ساخت ربات"
-
-    context.user_data["form"] = {
-        "type": form_type,
-        "title": title,
-        "questions": questions,
-        "index": 0,
-        "answers": [],
-    }
-
-    user = query.from_user
-
-    context.user_data["form_user"] = {
-        "id": user.id,
-        "name": user.full_name,
-        "username": (
-            f"@{user.username}"
-            if user.username
-            else "ندارد"
-        ),
-    }
-
-    await query.message.reply_text(
-        f"{title}\n\n"
-        "لطفاً به سؤال‌های زیر پاسخ دهید.\n"
-        "برای هر سؤال، گزینه موردنظر را انتخاب کنید."
-    )
-
-    await ask_question(query.message, context)
-
-
-# ================= نمایش سوال =================
-
-async def ask_question(message, context):
-    form = context.user_data.get("form")
-
-    if not form:
-        return
-
-    index = form["index"]
-    questions = form["questions"]
-
-    if index >= len(questions):
-        await finish_form(message, context)
-        return
-
-    question = questions[index]
-
-    keyboard = []
-
-    for option_index, option in enumerate(question["options"]):
-        keyboard.append([
-            InlineKeyboardButton(
-                option,
-                callback_data=f"form_answer:{option_index}"
-            )
-        ])
-
-    await message.reply_text(
-        question["title"],
-        reply_markup=InlineKeyboardMarkup(keyboard)
-    )
-
-
-# ================= ثبت پاسخ سوال =================
-
-async def save_form_answer(query, context):
-    form = context.user_data.get("form")
-
-    if not form:
-        await query.message.reply_text(
-            "فرم فعالی ندارید. برای شروع دوباره از منوی اصلی استفاده کنید.",
-            reply_markup=main_menu()
-        )
-        return
-
-    index = form["index"]
-    questions = form["questions"]
-
-    if index >= len(questions):
-        return
-
-    question = questions[index]
-
-    try:
-        option_index = int(query.data.split(":")[1])
-    except (ValueError, IndexError):
-        return
-
-    options = question["options"]
-
-    if option_index < 0 or option_index >= len(options):
-        return
-
-    selected_option = options[option_index]
-
-    form["answers"].append({
-        "question": question["title"],
-        "answer": selected_option,
-    })
-
-    form["index"] += 1
-
-    await query.message.reply_text(
-        f"پاسخ شما ثبت شد: {selected_option} ✅"
-    )
-
-    if form["index"] >= len(questions):
-        await finish_form(query.message, context)
-    else:
-        await ask_question(query.message, context)
-
-
-# ================= پایان فرم و ارسال برای ادمین =================
-
-async def finish_form(message, context):
-    form = context.user_data.get("form")
-    user_data = context.user_data.get("form_user")
-
-    if not form or not user_data:
-        return
-
-    report = (
-        "📥 درخواست جدید سایت‌یار\n\n"
-        f"نوع درخواست: {form['title']}\n"
-        f"نام کاربر: {user_data['name']}\n"
-        f"یوزرنیم: {user_data['username']}\n"
-        f"شناسه عددی: {user_data['id']}\n\n"
-        "📋 پاسخ‌های کاربر:\n"
-    )
-
-    for number, answer in enumerate(form["answers"], start=1):
-        report += (
-            f"\n{number}. {answer['question']}\n"
-            f"پاسخ: {answer['answer']}\n"
-        )
-
-    try:
-        await context.bot.send_message(
-            chat_id=ADMIN_ID,
-            text=report
-        )
-
-    except Exception:
-        logger.exception("Sending form to admin failed")
-
-        await message.reply_text(
-            "ارسال درخواست با خطا مواجه شد.\n"
-            "لطفاً کمی بعد دوباره تلاش کنید."
-        )
-        return
-
-    await message.reply_text(
-        "✅ درخواست شما با موفقیت ثبت شد.\n\n"
-        "پاسخ‌های شما برای مدیریت سایت‌یار ارسال شد.\n"
-        "درخواست شما بررسی خواهد شد.\n\n"
-        "از اعتماد شما سپاسگزاریم 🌹",
-        reply_markup=main_menu()
-    )
-
-    context.user_data.pop("form", None)
-    context.user_data.pop("form_user", None)
-
-
-# ================= دریافت کد سفارش از سایت =================
-
-async def receive_code(update, context):
-    global next_request_id
-
-    user_id = update.effective_user.id
-
-    # فقط اگر وضعیت عضویت هنوز تأیید نشده باشد، بررسی می‌شود
-    if not context.user_data.get("member_verified"):
-        if not await is_member(user_id, context):
-            await show_membership(update, context)
-            return
-
-        context.user_data["member_verified"] = True
-
-    if not context.user_data.get("waiting_for_code"):
-        return
-
-    code = update.message.text.strip().upper()
-
-    if (
-        len(code) < 5
-        or len(code) > 40
-        or " " in code
-    ):
-        await update.message.reply_text(
-            "کد واردشده معتبر به نظر نمی‌رسد.\n"
-            "لطفاً کد را دقیقاً از سایت کپی کنید."
-        )
-        return
-
-    request_id = next_request_id
-    next_request_id += 1
-
-    user = update.effective_user
-
-    request_data = {
-        "user_id": user_id,
-        "username": user.username or "ندارد",
-        "name": user.full_name,
-        "code": code,
-        "status": "در انتظار بررسی",
-    }
-
-    keyboard = [
+    keyboard = InlineKeyboardMarkup([
         [
             InlineKeyboardButton(
-                "✅ تأیید سفارش",
-                callback_data=f"approve:{request_id}",
-            ),
+                "🌐 طراحی سایت",
+                callback_data="menu:site",
+            )
+        ],
+        [
             InlineKeyboardButton(
-                "❌ رد سفارش",
-                callback_data=f"reject:{request_id}",
-            ),
-        ]
-    ]
+                "🤖 ساخت ربات",
+                callback_data="menu:bot",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "📝 ثبت سفارش",
+                callback_data="menu:empty_order",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "✅ تکمیل سفارش",
+                callback_data="menu:complete_order",
+            )
+        ],
+    ])
 
-    admin_text = (
-        "📥 درخواست تکمیل سفارش جدید\n\n"
-        f"شماره درخواست: {request_id}\n"
-        f"کد دریافتی از سایت: {code}\n"
-        f"نام کاربر: {user.full_name}\n"
-        f"آیدی تلگرام: @{user.username or 'ندارد'}\n"
-        f"شناسه عددی: {user_id}\n\n"
-        "لطفاً کد را بررسی و نتیجه را مشخص کنید."
+    if query:
+        try:
+            await query.edit_message_text(
+                text,
+                reply_markup=keyboard,
+            )
+            return
+        except Exception:
+            pass
+
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text=text,
+        reply_markup=keyboard,
     )
 
-    # ثبت موقت درخواست
-    code_requests[request_id] = request_data
 
-    try:
-        await context.bot.send_message(
-            chat_id=ADMIN_ID,
-            text=admin_text,
-            reply_markup=InlineKeyboardMarkup(keyboard),
-        )
+# ==================================================
+# شروع ربات
+# ==================================================
 
-    except Exception:
-        logger.exception("Sending code request to admin failed")
+async def start(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
 
-        code_requests.pop(request_id, None)
+    context.user_data.pop("form", None)
+    context.user_data.pop("waiting_for_code", None)
 
-        await update.message.reply_text(
-            "ارسال درخواست با خطا مواجه شد.\n"
-            "لطفاً بعداً دوباره تلاش کنید."
-        )
-        return
+    user_id = update.effective_user.id
+    chat_id = update.effective_chat.id
 
-    context.user_data["waiting_for_code"] = False
+    if await check_member(user_id, context):
+        await show_menu(chat_id, context)
+    else:
+        await show_membership(chat_id, context)
+
+
+async def cancel(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+
+    context.user_data.pop("form", None)
+    context.user_data.pop("waiting_for_code", None)
 
     await update.message.reply_text(
-        "✅ کد شما با موفقیت برای مدیریت سایت‌یار ارسال شد.\n\n"
-        "پس از بررسی و تأیید مدیر، نتیجه از طریق همین ربات اطلاع داده می‌شود.",
-        reply_markup=main_menu(),
+        "فرایند فعلی لغو شد.",
+    )
+
+    if await check_member(update.effective_user.id, context):
+        await show_menu(update.effective_chat.id, context)
+
+
+# ==================================================
+# شروع فرم
+# ==================================================
+
+async def begin_form(
+    kind: str,
+    chat_id: int,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+
+    context.user_data.pop("waiting_for_code", None)
+
+    context.user_data["form"] = {
+        "kind": kind,
+        "contact": {},
+        "answers": {},
+        "current": 0,
+        "awaiting": "phone",
+        "editing": False,
+        "editing_contact": False,
+    }
+
+    title = get_form_title(context.user_data["form"])
+
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text=(
+            f"فرم {title} شروع شد.\n\n"
+            "ابتدا شماره تماس خود را وارد کنید:"
+        ),
     )
 
 
-# ================= بررسی درخواست توسط مدیر =================
+# ==================================================
+# دریافت اطلاعات تماس
+# ==================================================
 
-async def review_request(update, context):
-    query = update.callback_query
+async def ask_contact_field(
+    chat_id,
+    context,
+    field,
+):
 
-    if query.from_user.id != ADMIN_ID:
+    prompts = {
+        "phone": "📱 شماره تماس خود را وارد کنید:",
+        "first_name": "نام خود را وارد کنید:",
+        "last_name": "نام خانوادگی خود را وارد کنید:",
+    }
+
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text=prompts[field],
+    )
+
+
+async def handle_contact_text(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    flow,
+    text: str,
+):
+
+    field = flow.get("awaiting")
+
+    if field == "phone":
+
+        phone = clean_phone(text)
+
+        if not phone:
+            await update.message.reply_text(
+                "شماره تماس معتبر نیست. لطفاً شماره را دوباره وارد کنید."
+            )
+            return
+
+        flow["contact"]["phone"] = phone
+
+    elif field == "first_name":
+
+        value = text.strip()
+
+        if not value or len(value) > 50:
+            await update.message.reply_text(
+                "لطفاً نام معتبر وارد کنید."
+            )
+            return
+
+        flow["contact"]["first_name"] = value
+
+    elif field == "last_name":
+
+        value = text.strip()
+
+        if not value or len(value) > 50:
+            await update.message.reply_text(
+                "لطفاً نام خانوادگی معتبر وارد کنید."
+            )
+            return
+
+        flow["contact"]["last_name"] = value
+
+    # اگر کاربر در حال ویرایش اطلاعات تماس است
+    if flow.get("editing_contact"):
+        flow["awaiting"] = None
+        flow["editing_contact"] = False
+        await show_review(update.effective_chat.id, context)
+        return
+
+    # ادامه دریافت اطلاعات اولیه
+    if field == "phone":
+        flow["awaiting"] = "first_name"
+        await ask_contact_field(
+            update.effective_chat.id,
+            context,
+            "first_name",
+        )
+
+    elif field == "first_name":
+        flow["awaiting"] = "last_name"
+        await ask_contact_field(
+            update.effective_chat.id,
+            context,
+            "last_name",
+        )
+
+    elif field == "last_name":
+        flow["awaiting"] = None
+        await send_question(
+            update.effective_chat.id,
+            context,
+            0,
+        )
+
+
+# ==================================================
+# نمایش سوالات
+# ==================================================
+
+async def send_question(
+    chat_id: int,
+    context: ContextTypes.DEFAULT_TYPE,
+    index: int,
+):
+
+    flow = context.user_data.get("form")
+
+    if not flow:
+        return
+
+    questions = get_questions(flow)
+
+    if index >= len(questions):
+        await show_review(chat_id, context)
+        return
+
+    flow["current"] = index
+    flow["awaiting"] = None
+
+    question = questions[index]
+
+    title = get_form_title(flow)
+
+    text = (
+        f"📋 فرم {title}\n"
+        f"سوال {index + 1} از {len(questions)}\n\n"
+        f"{question['text']}"
+    )
+
+    # سوال مشاهده نمونه سایت
+    if question.get("type") == "sample":
+
+        keyboard = InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton(
+                    "👁 مشاهده",
+                    url=SAMPLE_SITE,
+                ),
+                InlineKeyboardButton(
+                    "ادامه سوالات",
+                    callback_data="sample:continue",
+                ),
+            ]
+        ])
+
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=text,
+            reply_markup=keyboard,
+        )
+
+        return
+
+    # سوالات عادی
+    options = question["options"]
+    keyboard_rows = []
+
+    for i in range(0, len(options), 2):
+
+        row = []
+
+        for j in range(i, min(i + 2, len(options))):
+
+            row.append(
+                InlineKeyboardButton(
+                    options[j],
+                    callback_data=f"a:{index}:{j}",
+                )
+            )
+
+        keyboard_rows.append(row)
+
+    keyboard = InlineKeyboardMarkup(keyboard_rows)
+
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text=text,
+        reply_markup=keyboard,
+    )
+
+
+# ==================================================
+# ادامه بعد از پاسخ
+# ==================================================
+
+async def advance_after_answer(
+    chat_id,
+    context,
+    index,
+):
+
+    flow = context.user_data.get("form")
+
+    if not flow:
+        return
+
+    if flow.get("editing"):
+        flow["editing"] = False
+        await show_review(chat_id, context)
+    else:
+        await send_question(
+            chat_id,
+            context,
+            index + 1,
+        )
+
+
+# ==================================================
+# ثبت انتخاب کاربر
+# ==================================================
+
+async def handle_answer(
+    query,
+    context,
+    index: int,
+    option_index: int,
+):
+
+    flow = context.user_data.get("form")
+
+    if not flow:
         await query.answer(
-            "فقط مدیر ربات اجازه بررسی سفارش را دارد.",
+            "فرم فعالی وجود ندارد.",
             show_alert=True,
         )
         return
 
-    await query.answer()
+    questions = get_questions(flow)
 
+    if not 0 <= index < len(questions):
+        return
+
+    question = questions[index]
+
+    if question.get("type") == "sample":
+        return
+
+    options = question["options"]
+
+    if not 0 <= option_index < len(options):
+        return
+
+    selected = options[option_index]
+
+    flow["answers"][index] = selected
+
+    # فقط گزینه انتخابی زیر سوال نمایش داده می‌شود
     try:
-        action, request_id = query.data.split(":")
-        request_id = int(request_id)
-    except (ValueError, IndexError):
-        return
-
-    request_data = code_requests.get(request_id)
-
-    if not request_data:
-        await query.message.reply_text(
-            "این درخواست پیدا نشد یا اطلاعات آن پس از راه‌اندازی مجدد پاک شده است."
+        await query.edit_message_text(
+            text=(
+                f"سوال {index + 1}\n\n"
+                f"{question['text']}\n\n"
+                f"✅ انتخاب شما: {selected}"
+            ),
         )
-        return
+    except Exception:
+        pass
 
-    if request_data["status"] != "در انتظار بررسی":
-        await query.message.reply_text(
-            "این درخواست قبلاً بررسی شده است."
-        )
-        return
+    # سوال آخر: توضیح بیشتر
+    if question.get("kind") == "extra":
 
-    user_id = request_data["user_id"]
+        if selected == "حرفی دارم":
 
-    if action == "approve":
-        try:
+            flow["awaiting"] = "comment"
+            flow["comment_index"] = index
+
             await context.bot.send_message(
-                chat_id=user_id,
+                chat_id=query.message.chat_id,
                 text=(
-                    "🎉 کد سفارش شما توسط مدیریت سایت‌یار تأیید شد.\n\n"
-                    "سفارش شما برای پیگیری مراحل بعدی ثبت شده است.\n"
-                    "منتظر اطلاع‌رسانی بعدی باشید."
+                    "لطفاً توضیحات یا درخواست اضافه خود را بنویسید:"
                 ),
             )
 
-        except Exception:
-            logger.exception("Sending approval message failed")
-            await query.message.reply_text(
-                "ارسال پیام به کاربر ناموفق بود. دوباره تلاش کنید."
-            )
             return
 
-        request_data["status"] = "تأیید شده"
-
-        await query.edit_message_reply_markup(reply_markup=None)
-
-        await query.message.reply_text(
-            f"✅ درخواست شماره {request_id} تأیید شد."
-        )
-
-    elif action == "reject":
-        try:
-            await context.bot.send_message(
-                chat_id=user_id,
-                text=(
-                    "❌ کد سفارش شما تأیید نشد.\n\n"
-                    "لطفاً کد دریافتی از سایت را بررسی کنید."
-                ),
-            )
-
-        except Exception:
-            logger.exception("Sending rejection message failed")
-            await query.message.reply_text(
-                "ارسال پیام به کاربر ناموفق بود. دوباره تلاش کنید."
-            )
-            return
-
-        request_data["status"] = "رد شده"
-
-        await query.edit_message_reply_markup(reply_markup=None)
-
-        await query.message.reply_text(
-            f"❌ درخواست شماره {request_id} رد شد."
-        )
-
-
-# ================= دکمه‌های اصلی =================
-
-async def buttons(update, context):
-    query = update.callback_query
-    user_id = query.from_user.id
-    data = query.data
-
-    # پاسخ سریع به فشردن دکمه
-    await query.answer()
-
-    # دکمه‌های بررسی مدیر
-    if data.startswith("approve:") or data.startswith("reject:"):
-        await review_request(update, context)
-        return
-
-    # پاسخ سؤال‌های فرم
-    if data.startswith("form_answer:"):
-        await save_form_answer(query, context)
-        return
-
-    # بررسی عضویت
-    if data == "check_member":
-        if await is_member(user_id, context):
-            context.user_data["member_verified"] = True
-
-            await query.message.reply_text(
-                "✅ عضویت شما تأیید شد.",
-                reply_markup=main_menu(),
-            )
-        else:
-            context.user_data["member_verified"] = False
-            await show_membership(update, context)
-
-        return
-
-    # از این قسمت به بعد کاربر باید قبلاً تأیید شده باشد
-    if not context.user_data.get("member_verified"):
-        await show_membership(update, context)
-        return
-
-    # طراحی سایت
-    if data == "design_site":
-        context.user_data["waiting_for_code"] = False
-        await start_form(query, context, "site")
-        return
-
-    # ساخت ربات
-    if data == "make_bot":
-        context.user_data["waiting_for_code"] = False
-        await start_form(query, context, "bot")
-        return
-
-    # ثبت سفارش غیرفعال
-    if data == "empty_order":
-        await query.message.reply_text(
-            "📝 بخش ثبت سفارش\n\n"
-            "⏳ این بخش در آپدیت‌های بعدی فعال می‌شود."
+        await advance_after_answer(
+            query.message.chat_id,
+            context,
+            index,
         )
         return
 
-    # تکمیل سفارش
-    if data == "complete_order":
-        context.user_data.pop("form", None)
-        context.user_data.pop("form_user", None)
-
-        context.user_data["waiting_for_code"] = True
-
-        await query.message.reply_text(
-            "✅ تکمیل سفارش\n\n"
-            "لطفاً کدی را که پس از ثبت سفارش از سایت دریافت کرده‌اید، ارسال کنید.\n\n"
-            "مثال:\n"
-            "SY-ABC123\n\n"
-            "برای لغو عملیات دستور /cancel را ارسال کنید."
-        )
-        return
-
-
-# ================= لغو عملیات =================
-
-async def cancel(update, context):
-    context.user_data["waiting_for_code"] = False
-    context.user_data.pop("form", None)
-    context.user_data.pop("form_user", None)
-
-    await update.message.reply_text(
-        "عملیات لغو شد.",
-        reply_markup=main_menu(),
+    await advance_after_answer(
+        query.message.chat_id,
+        context,
+        index,
     )
 
 
-# ================= مدیریت پیام‌های متنی =================
+# ==================================================
+# ادامه بعد از مشاهده نمونه سایت
+# ==================================================
 
-async def receive_text(update, context):
+async def continue_after_sample(
+    query,
+    context,
+):
+
+    flow = context.user_data.get("form")
+
+    if not flow or flow["kind"] != "site":
+        return
+
+    index = flow["current"]
+
+    flow["answers"][index] = (
+        "لینک نمونه سایت ارائه شد و گزینه ادامه سوالات انتخاب شد."
+    )
+
+    try:
+        await query.edit_message_text(
+            "مشاهده نمونه سایت در دسترس است.\n\n"
+            "✅ ادامه سوالات انتخاب شد."
+        )
+    except Exception:
+        pass
+
+    await advance_after_answer(
+        query.message.chat_id,
+        context,
+        index,
+    )
+
+
+# ==================================================
+# نمایش خلاصه سوالات و جواب‌ها
+# ==================================================
+
+async def show_review(
+    chat_id,
+    context,
+):
+
+    flow = context.user_data.get("form")
+
+    if not flow:
+        return
+
+    flow["awaiting"] = None
+
+    title = get_form_title(flow)
+    contact = flow["contact"]
+    questions = get_questions(flow)
+    answers = flow["answers"]
+
+    first_name = contact.get("first_name", "")
+    last_name = contact.get("last_name", "")
+    phone = contact.get("phone", "")
+
+    lines = [
+        f"📋 خلاصه درخواست {title}",
+        "",
+        "👤 اطلاعات تماس",
+        f"نام: {first_name}",
+        f"نام خانوادگی: {last_name}",
+        f"شماره تماس: {phone}",
+        "",
+        "📝 سوالات و پاسخ‌ها",
+        "",
+    ]
+
+    for index, question in enumerate(questions):
+
+        answer = answers.get(index, "پاسخی ثبت نشده است.")
+
+        lines.append(
+            f"{index + 1}. {question['text']}"
+        )
+
+        if question.get("type") == "sample":
+            lines.append(
+                f"🔗 نمونه سایت: {SAMPLE_SITE}"
+            )
+
+        lines.append(
+            f"✅ پاسخ: {answer}"
+        )
+
+        lines.append("")
+
+    lines.extend([
+        "اطلاعات بالا را بررسی کنید.",
+        "برای ادامه یکی از گزینه‌های زیر را انتخاب کنید:",
+    ])
+
+    keyboard = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "📨 ارسال برای بررسی",
+                callback_data="review:send",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "✏️ نیاز به ویرایش دارد",
+                callback_data="review:edit",
+            )
+        ],
+    ])
+
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text="\n".join(lines),
+        reply_markup=keyboard,
+        disable_web_page_preview=True,
+    )
+
+
+# ==================================================
+# انتخاب بخش برای ویرایش
+# ==================================================
+
+async def show_edit_menu(
+    query,
+    context,
+):
+
+    flow = context.user_data.get("form")
+
+    if not flow:
+        return
+
+    questions = get_questions(flow)
+
+    keyboard = []
+
+    keyboard.append([
+        InlineKeyboardButton(
+            "ویرایش شماره تماس",
+            callback_data="editcontact:phone",
+        )
+    ])
+
+    keyboard.append([
+        InlineKeyboardButton(
+            "ویرایش نام",
+            callback_data="editcontact:first_name",
+        ),
+        InlineKeyboardButton(
+            "ویرایش نام خانوادگی",
+            callback_data="editcontact:last_name",
+        ),
+    ])
+
+    for index, question in enumerate(questions):
+
+        label = f"ویرایش سوال {index + 1}"
+
+        keyboard.append([
+            InlineKeyboardButton(
+                label,
+                callback_data=f"edit:{index}",
+            )
+        ])
+
+    keyboard.append([
+        InlineKeyboardButton(
+            "بازگشت به خلاصه",
+            callback_data="review:back",
+        )
+    ])
+
+    await query.edit_message_text(
+        "کدام بخش را می‌خواهید ویرایش کنید؟",
+        reply_markup=InlineKeyboardMarkup(keyboard),
+    )
+
+
+async def edit_question(
+    query,
+    context,
+    index,
+):
+
+    flow = context.user_data.get("form")
+
+    if not flow:
+        return
+
+    questions = get_questions(flow)
+
+    if not 0 <= index < len(questions):
+        return
+
+    flow["editing"] = True
+    flow["awaiting"] = None
+
+    flow["answers"].pop(index, None)
+
+    try:
+        await query.edit_message_text(
+            "این سوال را دوباره پاسخ دهید:"
+        )
+    except Exception:
+        pass
+
+    await send_question(
+        query.message.chat_id,
+        context,
+        index,
+    )
+
+
+async def edit_contact(
+    query,
+    context,
+    field,
+):
+
+    flow = context.user_data.get("form")
+
+    if not flow:
+        return
+
+    if field not in ("phone", "first_name", "last_name"):
+        return
+
+    flow["editing_contact"] = True
+    flow["awaiting"] = field
+    flow["editing"] = False
+
+    try:
+        await query.edit_message_text(
+            "اطلاعات جدید را وارد کنید:"
+        )
+    except Exception:
+        pass
+
+    await ask_contact_field(
+        query.message.chat_id,
+        context,
+        field,
+    )
+
+
+# ==================================================
+# ارسال فرم برای بررسی مدیر
+# ==================================================
+
+async def submit_for_review(
+    query,
+    context,
+):
+
+    flow = context.user_data.get("form")
+
+    if not flow:
+        await query.answer(
+            "فرم فعالی وجود ندارد.",
+            show_alert=True,
+        )
+        return
+
+    user = query.from_user
+    contact = flow["contact"]
+    questions = get_questions(flow)
+    answers = flow["answers"]
+
+    title = get_form_title(flow)
+
+    username = (
+        f"@{user.username}"
+        if user.username
+        else "ندارد"
+    )
+
+    lines = [
+        f"🆕 درخواست جدید: {title}",
+        "",
+        "👤 اطلاعات مشتری",
+        f"نام و نام خانوادگی: {contact.get('first_name', '')} {contact.get('last_name', '')}",
+        f"شماره تماس: {contact.get('phone', '')}",
+        f"آیدی عددی تلگرام: {user.id}",
+        f"نام کاربری: {username}",
+        "",
+        "📝 پاسخ‌های فرم",
+        "",
+    ]
+
+    for index, question in enumerate(questions):
+
+        answer = answers.get(index, "پاسخی ثبت نشده است.")
+
+        lines.append(
+            f"{index + 1}. {question['text']}"
+        )
+
+        if question.get("type") == "sample":
+            lines.append(
+                f"نمونه سایت: {SAMPLE_SITE}"
+            )
+
+        lines.append(
+            f"پاسخ: {answer}"
+        )
+
+        lines.append("")
+
+    report = "\n".join(lines)
+
+    try:
+        await context.bot.send_message(
+            chat_id=ADMIN_ID,
+            text=report,
+            disable_web_page_preview=True,
+        )
+
+    except Exception as error:
+        print("Admin message error:", error)
+
+        await query.answer(
+            "ارسال درخواست انجام نشد. دوباره تلاش کنید.",
+            show_alert=True,
+        )
+        return
+
+    context.user_data.pop("form", None)
+
+    try:
+        await query.edit_message_text(
+            "✅ درخواست شما برای بررسی ارسال شد.\n\n"
+            "پس از بررسی، از طریق تلگرام با شما ارتباط می‌گیریم."
+        )
+    except Exception:
+        await context.bot.send_message(
+            chat_id=query.message.chat_id,
+            text="✅ درخواست شما برای بررسی ارسال شد.",
+        )
+
+
+# ==================================================
+# تکمیل سفارش با کد مشتری
+# ==================================================
+
+async def receive_order_code(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    text: str,
+):
+
+    code = normalize_digits(text.strip()).upper()
+
+    if not re.fullmatch(r"[A-Z0-9_-]{5,40}", code):
+
+        await update.message.reply_text(
+            "کد واردشده معتبر نیست.\n"
+            "لطفاً کد سفارش را بدون فاصله وارد کنید."
+        )
+        return
+
+    context.user_data["waiting_for_code"] = False
+
+    user = update.effective_user
+    username = f"@{user.username}" if user.username else "ندارد"
+
+    request_id = secrets.token_hex(4)
+
+    requests = context.application.bot_data.setdefault(
+        "code_requests",
+        {},
+    )
+
+    requests[request_id] = {
+        "user_id": user.id,
+        "code": code,
+        "status": "pending",
+    }
+
+    keyboard = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "✅ تایید کد",
+                callback_data=f"code:approve:{request_id}",
+            ),
+            InlineKeyboardButton(
+                "❌ رد کد",
+                callback_data=f"code:reject:{request_id}",
+            ),
+        ]
+    ])
+
+    report = (
+        "📥 درخواست تکمیل سفارش\n\n"
+        f"کد سفارش: {code}\n"
+        f"نام کاربر: {user.full_name}\n"
+        f"نام کاربری: {username}\n"
+        f"آیدی عددی: {user.id}\n"
+    )
+
+    try:
+        await context.bot.send_message(
+            chat_id=ADMIN_ID,
+            text=report,
+            reply_markup=keyboard,
+        )
+
+    except Exception as error:
+        print("Code request error:", error)
+
+        await update.message.reply_text(
+            "در ارسال کد مشکلی پیش آمد. لطفاً دوباره تلاش کنید."
+        )
+
+        context.user_data["waiting_for_code"] = True
+        return
+
+    await update.message.reply_text(
+        "✅ کد سفارش برای بررسی ارسال شد.\n\n"
+        "پس از بررسی مدیر، نتیجه از طریق همین ربات به شما اعلام می‌شود."
+    )
+
+
+async def admin_code_action(
+    query,
+    context,
+    action,
+    request_id,
+):
+
+    if query.from_user.id != ADMIN_ID:
+        await query.answer(
+            "شما اجازه انجام این کار را ندارید.",
+            show_alert=True,
+        )
+        return
+
+    requests = context.application.bot_data.setdefault(
+        "code_requests",
+        {},
+    )
+
+    request = requests.get(request_id)
+
+    if not request:
+        await query.answer(
+            "این درخواست پیدا نشد.",
+            show_alert=True,
+        )
+        return
+
+    if request["status"] != "pending":
+        await query.answer(
+            "این درخواست قبلاً بررسی شده است.",
+            show_alert=True,
+        )
+        return
+
+    user_id = request["user_id"]
+
+    if action == "approve":
+
+        message = (
+            "✅ کد سفارش شما تایید شد.\n\n"
+            "درخواست شما برای ادامه مراحل سفارش بررسی و پیگیری می‌شود."
+        )
+
+        admin_message = "✅ کد سفارش تایید شد."
+
+    else:
+
+        message = (
+            "❌ کد سفارش شما تایید نشد.\n\n"
+            "لطفاً کد را بررسی کنید و در صورت نیاز دوباره ارسال کنید."
+        )
+
+        admin_message = "❌ کد سفارش رد شد."
+
+    try:
+        await context.bot.send_message(
+            chat_id=user_id,
+            text=message,
+        )
+
+    except Exception as error:
+        print("Notify user error:", error)
+
+        await query.answer(
+            "ارسال نتیجه به کاربر انجام نشد.",
+            show_alert=True,
+        )
+        return
+
+    request["status"] = action
+
+    await query.edit_message_text(
+        query.message.text + "\n\n" + admin_message
+    )
+
+
+# ==================================================
+# دریافت پیام‌های متنی
+# ==================================================
+
+async def handle_text(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+
+    text = update.message.text.strip()
+
+    flow = context.user_data.get("form")
+
+    # دریافت اطلاعات یا توضیحات فرم
+    if flow:
+
+        awaiting = flow.get("awaiting")
+
+        if awaiting in ("phone", "first_name", "last_name"):
+
+            await handle_contact_text(
+                update,
+                context,
+                flow,
+                text,
+            )
+            return
+
+        if awaiting == "comment":
+
+            if not text:
+                await update.message.reply_text(
+                    "لطفاً توضیحات خود را وارد کنید."
+                )
+                return
+
+            index = flow["comment_index"]
+
+            flow["answers"][index] = f"حرفی دارم: {text}"
+            flow["awaiting"] = None
+
+            await advance_after_answer(
+                update.effective_chat.id,
+                context,
+                index,
+            )
+            return
+
+        await update.message.reply_text(
+            "لطفاً از دکمه‌های زیر سوال استفاده کنید."
+        )
+        return
+
+    # دریافت کد سفارش
     if context.user_data.get("waiting_for_code"):
-        await receive_code(update, context)
+
+        await receive_order_code(
+            update,
+            context,
+            text,
+        )
+        return
+
+    await update.message.reply_text(
+        "برای شروع از دستور /start استفاده کنید."
+    )
 
 
-# ================= اجرای ربات =================
+# ==================================================
+# مدیریت دکمه‌ها
+# ==================================================
+
+async def buttons(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+
+    query = update.callback_query
+
+    await query.answer()
+
+    data = query.data or ""
+
+    # دکمه‌های بررسی کد سفارش برای مدیر
+    if data.startswith("code:"):
+
+        parts = data.split(":")
+
+        if len(parts) == 3:
+            await admin_code_action(
+                query,
+                context,
+                parts[1],
+                parts[2],
+            )
+
+        return
+
+    # بررسی عضویت
+    if data == "membership:check":
+
+        if await check_member(query.from_user.id, context):
+
+            await query.edit_message_text(
+                "✅ عضویت شما تایید شد."
+            )
+
+            await show_menu(
+                query.message.chat_id,
+                context,
+            )
+
+        else:
+
+            await show_membership(
+                query.message.chat_id,
+                context,
+                query,
+            )
+
+        return
+
+    # سایر دکمه‌ها نیاز به عضویت دارند
+    if not await check_member(query.from_user.id, context):
+
+        await show_membership(
+            query.message.chat_id,
+            context,
+            query,
+        )
+        return
+
+    # منوی طراحی سایت و ساخت ربات
+    if data == "menu:site":
+
+        await begin_form(
+            "site",
+            query.message.chat_id,
+            context,
+        )
+        return
+
+    if data == "menu:bot":
+
+        await begin_form(
+            "bot",
+            query.message.chat_id,
+            context,
+        )
+        return
+
+    # بخش ثبت سفارش هنوز فعال نشده
+    if data == "menu:empty_order":
+
+        await query.edit_message_text(
+            "این بخش در آپدیت‌های بعدی فعال می‌شود."
+        )
+        return
+
+    # بخش تکمیل سفارش
+    if data == "menu:complete_order":
+
+        context.user_data.pop("form", None)
+        context.user_data["waiting_for_code"] = True
+
+        await query.edit_message_text(
+            "✅ لطفاً کد سفارش خود را وارد کنید:"
+        )
+        return
+
+    # انتخاب پاسخ سوال
+    if data.startswith("a:"):
+
+        try:
+            _, index, option_index = data.split(":")
+
+            await handle_answer(
+                query,
+                context,
+                int(index),
+                int(option_index),
+            )
+
+        except (ValueError, IndexError):
+            await query.answer(
+                "این گزینه معتبر نیست.",
+                show_alert=True,
+            )
+
+        return
+
+    # ادامه بعد از مشاهده نمونه سایت
+    if data == "sample:continue":
+
+        await continue_after_sample(
+            query,
+            context,
+        )
+        return
+
+    # نمایش خلاصه و ویرایش
+    if data == "review:edit":
+
+        await show_edit_menu(
+            query,
+            context,
+        )
+        return
+
+    if data == "review:back":
+
+        await show_review(
+            query.message.chat_id,
+            context,
+        )
+        return
+
+    if data == "review:send":
+
+        await submit_for_review(
+            query,
+            context,
+        )
+        return
+
+    # ویرایش یکی از سوال‌ها
+    if data.startswith("edit:"):
+
+        try:
+            index = int(data.split(":")[1])
+
+            await edit_question(
+                query,
+                context,
+                index,
+            )
+
+        except (ValueError, IndexError):
+            pass
+
+        return
+
+    # ویرایش اطلاعات تماس
+    if data.startswith("editcontact:"):
+
+        field = data.split(":")[1]
+
+        await edit_contact(
+            query,
+            context,
+            field,
+        )
+        return
+
+
+# ==================================================
+# اجرای ربات
+# ==================================================
 
 def main():
-    if not BOT_TOKEN:
-        raise ValueError("BOT_TOKEN تنظیم نشده است.")
 
-    if not ADMIN_ID:
-        raise ValueError("ADMIN_ID تنظیم نشده است.")
-
-    app = (
+    application = (
         Application.builder()
         .token(BOT_TOKEN)
         .build()
     )
 
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("cancel", cancel))
+    application.add_handler(
+        CommandHandler("start", start)
+    )
 
-    app.add_handler(
+    application.add_handler(
+        CommandHandler("cancel", cancel)
+    )
+
+    application.add_handler(
         CallbackQueryHandler(buttons)
     )
 
-    app.add_handler(
+    application.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
-            receive_text,
+            handle_text,
         )
     )
 
     print("SiteYar Bot is running...")
 
-    app.run_polling(
+    application.run_polling(
         drop_pending_updates=True,
         timeout=10,
         bootstrap_retries=5,
