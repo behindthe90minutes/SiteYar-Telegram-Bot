@@ -6,7 +6,7 @@ import json
 import secrets
 import sqlite3
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from telegram import (
     Update,
@@ -58,6 +58,11 @@ SAMPLE_NEWS_SITE = (
     "https://behindthe90minutes.github.io/Amiri/"
 )
 
+# محدودیت کلیک
+BUTTON_MAX_CLICKS = 2
+BUTTON_WINDOW_SECONDS = 30
+BUTTON_BAN_MINUTES = 5
+
 
 # =========================================================
 # 📝 گزارش خطا
@@ -75,7 +80,6 @@ logger = logging.getLogger("SiteYar")
 # 💰 قیمت‌های داخلی مدیر
 # =========================================================
 
-# سایت‌های معمولی: ۷ تا ۱۰ میلیون، با فاصله ۵۰۰ هزار
 NORMAL_SITE_PRICES = [
     7_000_000,
     7_500_000,
@@ -86,7 +90,6 @@ NORMAL_SITE_PRICES = [
     10_000_000,
 ]
 
-# سایت اختصاصی و پیشرفته: ۲۵ تا ۲۷ میلیون
 ADVANCED_SITE_PRICES = [
     25_000_000,
     25_500_000,
@@ -108,6 +111,7 @@ def db_connect():
 
 def init_db():
     with db_connect() as conn:
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS requests (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -159,8 +163,217 @@ def init_db():
                     f"ADD COLUMN {column} {column_type}"
                 )
 
+        # لیست سیاه کاربران
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS banned_users (
+                user_id INTEGER PRIMARY KEY,
+                reason TEXT NOT NULL,
+                banned_by INTEGER NOT NULL,
+                banned_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        # ثبت تعداد کلیک دکمه‌ها و زمان محدودیت
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS button_limits (
+                user_id INTEGER NOT NULL,
+                button_key TEXT NOT NULL,
+                click_count INTEGER NOT NULL DEFAULT 0,
+                window_started TEXT NOT NULL,
+                blocked_until TEXT,
+                PRIMARY KEY (user_id, button_key)
+            )
+        """)
+
         conn.commit()
 
+
+# =========================================================
+# 🚫 مدیریت مسدودسازی کاربران
+# =========================================================
+
+def get_ban(user_id):
+    with db_connect() as conn:
+        row = conn.execute("""
+            SELECT * FROM banned_users
+            WHERE user_id = ?
+        """, (user_id,)).fetchone()
+
+    return dict(row) if row else None
+
+
+def ban_user(user_id, reason, admin_id):
+    with db_connect() as conn:
+        conn.execute("""
+            INSERT INTO banned_users (
+                user_id, reason, banned_by
+            )
+            VALUES (?, ?, ?)
+            ON CONFLICT(user_id)
+            DO UPDATE SET
+                reason = excluded.reason,
+                banned_by = excluded.banned_by,
+                banned_at = CURRENT_TIMESTAMP
+        """, (user_id, reason, admin_id))
+
+        conn.commit()
+
+
+def unban_user(user_id):
+    with db_connect() as conn:
+        conn.execute(
+            "DELETE FROM banned_users WHERE user_id = ?",
+            (user_id,)
+        )
+        conn.commit()
+
+
+async def check_banned(update, context):
+    user = update.effective_user
+
+    if not user or is_admin(user.id):
+        return False
+
+    ban = get_ban(user.id)
+
+    if not ban:
+        return False
+
+    reason = ban["reason"]
+
+    target = update.effective_message
+
+    if target:
+        await target.reply_text(
+            "🚫 شما اجازه استفاده از این ربات را ندارید.\n\n"
+            f"📝 دلیل مسدودی:\n{reason}\n\n"
+            "💬 در صورت اعتراض، می‌توانید از راه ارتباطی "
+            "پشتیبانی مجموعه پیگیری کنید."
+        )
+
+    return True
+
+
+# =========================================================
+# ⏱️ محدودیت کلیک روی دکمه‌ها
+# =========================================================
+
+def register_button_click(user_id, button_key):
+    """
+    دو کلیک در بازه ۳۰ ثانیه مجاز است.
+    کلیک سوم باعث محدودیت ۵ دقیقه‌ای همان کاربر می‌شود.
+    """
+
+    now = datetime.now()
+    now_text = now.isoformat(timespec="seconds")
+
+    with db_connect() as conn:
+        row = conn.execute("""
+            SELECT * FROM button_limits
+            WHERE user_id = ? AND button_key = ?
+        """, (user_id, button_key)).fetchone()
+
+        if row and row["blocked_until"]:
+            blocked_until = datetime.fromisoformat(
+                row["blocked_until"]
+            )
+
+            if now < blocked_until:
+                remaining = int(
+                    (blocked_until - now).total_seconds()
+                )
+                return False, remaining
+
+        if not row:
+            conn.execute("""
+                INSERT INTO button_limits (
+                    user_id, button_key,
+                    click_count, window_started
+                )
+                VALUES (?, ?, 1, ?)
+            """, (user_id, button_key, now_text))
+
+            conn.commit()
+            return True, 0
+
+        window_started = datetime.fromisoformat(
+            row["window_started"]
+        )
+
+        elapsed = (now - window_started).total_seconds()
+
+        if elapsed > BUTTON_WINDOW_SECONDS:
+            conn.execute("""
+                UPDATE button_limits
+                SET click_count = 1,
+                    window_started = ?,
+                    blocked_until = NULL
+                WHERE user_id = ? AND button_key = ?
+            """, (now_text, user_id, button_key))
+
+            conn.commit()
+            return True, 0
+
+        new_count = row["click_count"] + 1
+
+        if new_count > BUTTON_MAX_CLICKS:
+            blocked_until = (
+                now + timedelta(minutes=BUTTON_BAN_MINUTES)
+            ).isoformat(timespec="seconds")
+
+            conn.execute("""
+                UPDATE button_limits
+                SET click_count = ?,
+                    blocked_until = ?
+                WHERE user_id = ? AND button_key = ?
+            """, (
+                new_count,
+                blocked_until,
+                user_id,
+                button_key,
+            ))
+
+            conn.commit()
+
+            return False, BUTTON_BAN_MINUTES * 60
+
+        conn.execute("""
+            UPDATE button_limits
+            SET click_count = ?
+            WHERE user_id = ? AND button_key = ?
+        """, (new_count, user_id, button_key))
+
+        conn.commit()
+
+        return True, 0
+
+
+async def check_button_limit(query):
+    user_id = query.from_user.id
+    button_key = query.data or "unknown"
+
+    allowed, remaining = register_button_click(
+        user_id,
+        button_key
+    )
+
+    if allowed:
+        return True
+
+    minutes = max(1, (remaining + 59) // 60)
+
+    await query.answer(
+        "⏳ تعداد دفعات فشردن این دکمه بیش از حد مجاز است. "
+        f"لطفاً حدود {minutes} دقیقه دیگر تلاش کنید.",
+        show_alert=True
+    )
+
+    return False
+
+
+# =========================================================
+# 📦 توابع سفارش
+# =========================================================
 
 def decode_order(row):
     if not row:
@@ -665,6 +878,9 @@ async def require_membership(update, context):
 # =========================================================
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if await check_banned(update, context):
+        return
+
     if not await require_membership(update, context):
         return
 
@@ -682,6 +898,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def neworder(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if await check_banned(update, context):
+        return
+
     if not await require_membership(update, context):
         return
 
@@ -707,6 +926,9 @@ async def neworder(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if await check_banned(update, context):
+        return
+
     context.user_data.clear()
 
     await update.effective_message.reply_text(
@@ -805,7 +1027,7 @@ async def show_question(chat_id, context):
 
 
 # =========================================================
-# 📝 توضیحات تکمیلی — منطق اصلاح‌شده
+# 📝 توضیحات تکمیلی
 # =========================================================
 
 async def ask_details_choice(chat_id, context):
@@ -861,10 +1083,6 @@ async def ask_details_text(chat_id, context):
 
 
 async def finish_details(chat_id, context, details):
-    """
-    توضیحات را ذخیره می‌کند و مستقیماً پیش‌نمایش را نشان می‌دهد.
-    برای گزینه «حرفی ندارم» نیز همین تابع با متن ثابت اجرا می‌شود.
-    """
     form = context.user_data.get("form")
 
     if not form:
@@ -949,7 +1167,7 @@ async def show_review(chat_id, context):
 
 
 # =========================================================
-# 👨‍💼 قالب کامل سفارش برای مدیر
+# 👨‍💼 قالب سفارش مدیر
 # =========================================================
 
 def get_admin_site_prices(order):
@@ -1139,6 +1357,9 @@ async def submit_form(update, context):
 # =========================================================
 
 async def track(update, context):
+    if await check_banned(update, context):
+        return
+
     if not await require_membership(update, context):
         return
 
@@ -1187,6 +1408,9 @@ async def handle_tracking_text(message, user, context, text):
 # =========================================================
 
 async def support(update, context):
+    if await check_banned(update, context):
+        return
+
     if not await require_membership(update, context):
         return
 
@@ -1254,6 +1478,12 @@ async def reply_command(update, context):
         )
         return
 
+    if get_ban(user_id):
+        await update.effective_message.reply_text(
+            "⚠️ این کاربر در لیست مسدودی است."
+        )
+        return
+
     try:
         await context.bot.send_message(
             chat_id=user_id,
@@ -1276,6 +1506,9 @@ async def reply_command(update, context):
 # =========================================================
 
 async def help_command(update, context):
+    if await check_banned(update, context):
+        return
+
     await update.effective_message.reply_text(
         "📚 راهنمای استفاده از سایت‌یار\n\n"
         "/start — نمایش منوی اصلی\n"
@@ -1356,6 +1589,9 @@ async def show_my_orders(chat_id, user_id, context):
 
 
 async def myorders(update, context):
+    if await check_banned(update, context):
+        return
+
     if not await require_membership(update, context):
         return
 
@@ -1598,7 +1834,7 @@ async def show_admin_price_menu(query, order):
 
 
 # =========================================================
-# 📝 ابزار اصلاح سفارش توسط مدیر
+# 📝 اصلاح سفارش توسط مدیر
 # =========================================================
 
 async def show_admin_edit_sections(query, order):
@@ -1727,10 +1963,10 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not user or not text:
         return
 
-    # -----------------------------------------------------
-    # 👨‍💼 پیام‌های در انتظار مدیر
-    # -----------------------------------------------------
+    if await check_banned(update, context):
+        return
 
+    # پیام‌های در انتظار مدیر
     admin_wait = context.user_data.get("admin_wait")
 
     if is_admin(user.id) and admin_wait:
@@ -1743,6 +1979,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await message.reply_text("❌ سفارش پیدا نشد.")
             return
 
+        # مبلغ دلخواه
         if wait_type == "custom_price":
             amount = parse_amount(text)
 
@@ -1766,6 +2003,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
+        # دلیل اصلاح
         if wait_type == "edit_reason":
             if len(text) < 5:
                 await message.reply_text(
@@ -1809,6 +2047,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
+        # دلیل رد سفارش
         if wait_type == "reject_reason":
             if len(text) < 5:
                 await message.reply_text(
@@ -1839,39 +2078,47 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
-        if wait_type == "receipt_reason":
+        # دلیل مسدودسازی کاربر
+        if wait_type == "ban_reason":
             if len(text) < 5:
                 await message.reply_text(
-                    "⚠️ لطفاً دلیل رد رسید را واضح بنویسید."
+                    "⚠️ لطفاً دلیل مسدودسازی را واضح و کامل بنویسید."
                 )
                 return
 
+            target_user_id = admin_wait["target_user_id"]
             context.user_data.pop("admin_wait", None)
 
-            update_order(
-                order_id,
-                status="quote_accepted"
+            ban_user(
+                target_user_id,
+                text,
+                user.id
             )
 
-            await context.bot.send_message(
-                chat_id=order["user_id"],
-                text=(
-                    "⚠️ رسید پرداخت شما تأیید نشد.\n\n"
-                    f"🔐 کد سفارش: {order['code']}\n"
-                    f"📝 دلیل:\n{text}\n\n"
-                    "🧾 لطفاً رسید صحیح را دوباره ارسال کنید."
+            try:
+                await context.bot.send_message(
+                    chat_id=target_user_id,
+                    text=(
+                        "🚫 شما اجازه استفاده از این ربات را ندارید.\n\n"
+                        f"📝 دلیل مسدودی:\n{text}\n\n"
+                        "💬 در صورت اعتراض، می‌توانید از راه ارتباطی "
+                        "پشتیبانی مجموعه پیگیری کنید."
+                    )
                 )
-            )
+            except TelegramError:
+                logger.warning(
+                    "Could not notify banned user %s",
+                    target_user_id
+                )
 
             await message.reply_text(
-                "✅ دلیل رد رسید برای مشتری ارسال شد."
+                "✅ کاربر با موفقیت مسدود شد.\n\n"
+                f"🆔 آیدی عددی: {target_user_id}\n"
+                f"📝 دلیل ثبت‌شده:\n{text}"
             )
             return
 
-    # -----------------------------------------------------
-    # ✏️ دریافت متن اصلاح‌شده مشتری
-    # -----------------------------------------------------
-
+    # دریافت متن اصلاح‌شده مشتری
     customer_edit_wait = context.user_data.get(
         "customer_edit_wait"
     )
@@ -1933,10 +2180,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # -----------------------------------------------------
-    # 📝 فرم ثبت سفارش
-    # -----------------------------------------------------
-
+    # فرم ثبت سفارش
     form = context.user_data.get("form")
 
     if form:
@@ -1973,9 +2217,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await show_question(user.id, context)
             return
 
-        # تغییر مهم:
-        # اگر کاربر در مرحله انتخاب توضیحات، مستقیماً متن بفرستد،
-        # متن ذخیره می‌شود و ربات به پیش‌نمایش می‌رود.
         if step == "detail_choice":
             if len(text) < 2:
                 await message.reply_text(
@@ -1983,11 +2224,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
                 return
 
-            await finish_details(
-                user.id,
-                context,
-                text
-            )
+            await finish_details(user.id, context, text)
             return
 
         if step == "detail_text":
@@ -1997,17 +2234,10 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
                 return
 
-            await finish_details(
-                user.id,
-                context,
-                text
-            )
+            await finish_details(user.id, context, text)
             return
 
-    # -----------------------------------------------------
-    # 🔎 پیگیری
-    # -----------------------------------------------------
-
+    # پیگیری
     if context.user_data.get("tracking_wait"):
         await handle_tracking_text(
             message,
@@ -2017,10 +2247,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # -----------------------------------------------------
-    # 💬 پشتیبانی
-    # -----------------------------------------------------
-
+    # پشتیبانی
     if context.user_data.get("support_wait"):
         await send_support_message(
             message,
@@ -2045,6 +2272,9 @@ async def receive_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
 
     if not user:
+        return
+
+    if await check_banned(update, context):
         return
 
     selected_order_id = context.user_data.get(
@@ -2088,6 +2318,7 @@ async def receive_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
+    # دو دکمه موردنظر مدیر
     keyboard = [
         [
             InlineKeyboardButton(
@@ -2097,8 +2328,8 @@ async def receive_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ],
         [
             InlineKeyboardButton(
-                "⚠️ رد رسید با ذکر دلیل",
-                callback_data=f"admin:receipt_no:{order['id']}"
+                "🚫 مسدود کردن کاربر با ذکر دلیل",
+                callback_data=f"admin:ban:{order['id']}"
             )
         ],
     ]
@@ -2108,21 +2339,33 @@ async def receive_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"🔐 کد سفارش: {order['code']}\n"
         f"👤 مشتری: {order['full_name']}\n"
         f"🆔 شناسه کاربر: {order['user_id']}\n"
-        f"💰 مبلغ: {money(order['customer_price'])}"
+        f"💰 مبلغ: {money(order['customer_price'])}\n\n"
+        "👨‍💼 لطفاً رسید را بررسی کنید."
     )
 
     try:
-        await context.bot.send_message(
-            chat_id=ADMIN_ID,
-            text=caption,
-            reply_markup=InlineKeyboardMarkup(keyboard)
-        )
+        # رسید به صورت یک پیام همراه دکمه برای مدیر ارسال می‌شود.
+        if message.photo:
+            await context.bot.send_photo(
+                chat_id=ADMIN_ID,
+                photo=message.photo[-1].file_id,
+                caption=caption,
+                reply_markup=InlineKeyboardMarkup(keyboard)
+            )
 
-        await context.bot.copy_message(
-            chat_id=ADMIN_ID,
-            from_chat_id=message.chat_id,
-            message_id=message.message_id
-        )
+        elif message.document:
+            await context.bot.send_document(
+                chat_id=ADMIN_ID,
+                document=message.document.file_id,
+                caption=caption,
+                reply_markup=InlineKeyboardMarkup(keyboard)
+            )
+
+        else:
+            await message.reply_text(
+                "⚠️ لطفاً تصویر یا فایل رسید را ارسال کنید."
+            )
+            return
 
         update_order(
             order["id"],
@@ -2154,6 +2397,32 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     user = query.from_user
     data = query.data or ""
+
+    # مدیر محدودیت کلیک مشتری را ندارد
+    if not is_admin(user.id):
+
+        # کاربر مسدودشده اجازه استفاده از دکمه‌ها را ندارد
+        ban = get_ban(user.id)
+
+        if ban:
+            await query.answer(
+                "🚫 شما اجازه استفاده از این ربات را ندارید.",
+                show_alert=True
+            )
+
+            try:
+                await query.message.reply_text(
+                    "🚫 شما اجازه استفاده از این ربات را ندارید.\n\n"
+                    f"📝 دلیل مسدودی:\n{ban['reason']}"
+                )
+            except TelegramError:
+                pass
+
+            return
+
+        # محدودیت کلیک روی هر دکمه
+        if not await check_button_limit(query):
+            return
 
     await query.answer()
 
@@ -2204,6 +2473,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
+        # اعلام قیمت
         if action == "approve":
             if order["status"] != "pending_admin":
                 await query.message.reply_text(
@@ -2214,6 +2484,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await show_admin_price_menu(query, order)
             return
 
+        # انتخاب قیمت آماده
         if action == "price":
             if order["service"] != "site":
                 await query.message.reply_text(
@@ -2256,6 +2527,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
+        # قیمت دلخواه
         if action == "custom":
             if order["status"] != "pending_admin":
                 await query.message.reply_text(
@@ -2274,6 +2546,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
+        # اصلاح سفارش
         if action == "edit":
             if order["status"] != "pending_admin":
                 await query.message.reply_text(
@@ -2327,6 +2600,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
+        # رد سفارش
         if action == "reject":
             if order["status"] != "pending_admin":
                 await query.message.reply_text(
@@ -2345,6 +2619,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
+        # تأیید رسید
         if action == "receipt_ok":
             if order["status"] != "receipt_sent":
                 await query.message.reply_text(
@@ -2368,21 +2643,26 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
-        if action == "receipt_no":
+        # شروع مسدودسازی با دلیل
+        if action == "ban":
             if order["status"] != "receipt_sent":
                 await query.message.reply_text(
-                    "⚠️ این رسید در وضعیت قابل رد نیست."
+                    "⚠️ این رسید در وضعیت قابل بررسی نیست."
                 )
                 return
 
             context.user_data["admin_wait"] = {
-                "type": "receipt_reason",
+                "type": "ban_reason",
                 "order_id": order_id,
+                "target_user_id": order["user_id"],
             }
 
             await query.message.reply_text(
-                "⚠️ برای رد رسید باید دلیل وارد کنید.\n\n"
-                "✍️ لطفاً دلیل رد رسید را بنویسید."
+                "🚫 مسدودسازی کاربر\n\n"
+                f"👤 مشتری: {order['full_name']}\n"
+                f"🆔 آیدی عددی: {order['user_id']}\n\n"
+                "✍️ لطفاً دلیل مسدودسازی را بنویسید.\n"
+                "مثلاً: ارسال رسید جعلی"
             )
             return
 
@@ -2422,10 +2702,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # -----------------------------------------------------
     # جزئیات سفارش
-    # -----------------------------------------------------
-
     if data.startswith("myorder:"):
         try:
             order_id = int(data.split(":")[1])
@@ -2443,10 +2720,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await show_order_details(query, order)
         return
 
-    # -----------------------------------------------------
     # پاسخ به سؤال‌های فرم
-    # -----------------------------------------------------
-
     if data.startswith("ans:"):
         form = context.user_data.get("form")
 
@@ -2492,10 +2766,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await show_question(user.id, context)
         return
 
-    # -----------------------------------------------------
-    # توضیحات تکمیلی — رفتار جدید
-    # -----------------------------------------------------
-
+    # توضیحات تکمیلی
     if data == "detail:yes":
         form = context.user_data.get("form")
 
@@ -2511,7 +2782,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not form or form.get("step") != "detail_choice":
             return
 
-        # بدون گرفتن متن اضافه، مستقیم به پیش‌نمایش می‌رود.
         await finish_details(
             user.id,
             context,
@@ -2519,10 +2789,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # -----------------------------------------------------
-    # ارسال نهایی یا لغو سفارش
-    # -----------------------------------------------------
-
+    # ثبت نهایی یا لغو سفارش
     if data == "form:submit":
         await submit_form(update, context)
         return
@@ -2545,10 +2812,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await show_main_menu(user.id, context)
         return
 
-    # -----------------------------------------------------
     # انتخاب قیمت توسط مشتری
-    # -----------------------------------------------------
-
     if data.startswith("clientprice:"):
         parts = data.split(":")
 
@@ -2627,10 +2891,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # -----------------------------------------------------
     # انتخاب سفارش برای ارسال رسید
-    # -----------------------------------------------------
-
     if data.startswith("receiptorder:"):
         try:
             order_id = int(data.split(":")[1])
@@ -2655,10 +2916,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    # -----------------------------------------------------
     # شروع ویرایش سفارش توسط مشتری
-    # -----------------------------------------------------
-
     if data.startswith("custedit:"):
         try:
             order_id = int(data.split(":")[1])
@@ -2729,10 +2987,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.message.reply_text(prompts[field])
         return
 
-    # -----------------------------------------------------
     # انتخاب پاسخ جدید سؤال اصلاح‌شده
-    # -----------------------------------------------------
-
     if data.startswith("copt:"):
         parts = data.split(":")
 
