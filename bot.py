@@ -33,27 +33,35 @@ BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 
 CHANNEL_ID = os.getenv(
-    "CHANNEL_ID",
-    "@Behindthe90Minutes"
+    "CHANNEL_ID", "@Behindthe90Minutes"
 ).strip()
 
 CHANNEL_LINK = os.getenv(
-    "CHANNEL_LINK",
-    "https://t.me/Behindthe90Minutes"
+    "CHANNEL_LINK", "https://t.me/Behindthe90Minutes"
 ).strip()
 
 BANK_OWNER = os.getenv(
-    "BANK_OWNER",
-    "امیرپارسا فتحی"
+    "BANK_OWNER", "امیرپارسا فتحی"
 ).strip()
 
 BANK_IBAN = os.getenv(
-    "BANK_IBAN",
-    "IR590560611827016156451201"
+    "BANK_IBAN", "IR590560611827016156451201"
 ).strip()
 
 DB_PATH = os.getenv("DB_PATH", "siteyar.db").strip()
 
+SAMPLE_STORE_SITE = (
+    "https://behindthe90minutes.github.io/siteyar/"
+)
+
+SAMPLE_NEWS_SITE = (
+    "https://behindthe90minutes.github.io/Amiri/"
+)
+
+
+# =========================================================
+# 📝 گزارش خطا
+# =========================================================
 
 logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
@@ -64,29 +72,36 @@ logger = logging.getLogger("SiteYar")
 
 
 # =========================================================
-# 💰 قیمت پایه داخلی طراحی سایت
-# 🔒 فقط مدیر این مبالغ را مشاهده می‌کند.
+# 💰 قیمت‌های داخلی مدیر
 # =========================================================
 
-SITE_BASE_PRICES = {
-    "👤 سایت شخصی و معرفی": 8_000_000,
-    "🏢 سایت شرکتی": 8_000_000,
-    "🎨 سایت نمونه‌کار": 7_000_000,
-    "🎓 سایت آموزشی": 12_000_000,
-    "🛍️ سایت فروشگاهی": 18_000_000,
-    "⚙️ سایت اختصاصی و پیشرفته": 25_000_000,
-}
+# سایت‌های معمولی: ۷ تا ۱۰ میلیون، با فاصله ۵۰۰ هزار
+NORMAL_SITE_PRICES = [
+    7_000_000,
+    7_500_000,
+    8_000_000,
+    8_500_000,
+    9_000_000,
+    9_500_000,
+    10_000_000,
+]
+
+# سایت اختصاصی و پیشرفته: ۲۵ تا ۲۷ میلیون
+ADVANCED_SITE_PRICES = [
+    25_000_000,
+    25_500_000,
+    26_000_000,
+    26_500_000,
+    27_000_000,
+]
 
 
 # =========================================================
-# 🗃️ دیتابیس و به‌روزرسانی ساختار قدیمی
+# 🗃️ دیتابیس
 # =========================================================
 
 def db_connect():
-    conn = sqlite3.connect(
-        DB_PATH,
-        timeout=30
-    )
+    conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -114,7 +129,6 @@ def init_db():
             )
         """)
 
-        # 🧩 اضافه‌کردن ستون‌ها به دیتابیس نسخه‌های قبلی
         existing = {
             row["name"]
             for row in conn.execute(
@@ -123,15 +137,26 @@ def init_db():
         }
 
         migrations = {
+            "username": "TEXT",
+            "full_name": "TEXT",
+            "phone": "TEXT",
+            "service": "TEXT",
+            "answers": "TEXT",
+            "status": "TEXT DEFAULT 'pending_admin'",
+            "edit_reason": "TEXT",
             "edit_field": "TEXT",
+            "quote_amount": "INTEGER",
             "quote_base": "INTEGER",
             "customer_price": "INTEGER",
+            "created_at": "TEXT",
+            "updated_at": "TEXT",
         }
 
-        for column, sql_type in migrations.items():
+        for column, column_type in migrations.items():
             if column not in existing:
                 conn.execute(
-                    f"ALTER TABLE requests ADD COLUMN {column} {sql_type}"
+                    f"ALTER TABLE requests "
+                    f"ADD COLUMN {column} {column_type}"
                 )
 
         conn.commit()
@@ -184,14 +209,8 @@ def create_order(
 
         cursor = conn.execute("""
             INSERT INTO requests (
-                code,
-                user_id,
-                username,
-                full_name,
-                phone,
-                service,
-                answers,
-                status
+                code, user_id, username, full_name,
+                phone, service, answers, status
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, 'pending_admin')
         """, (
@@ -223,10 +242,7 @@ def get_order_by_code(code, user_id):
         row = conn.execute("""
             SELECT * FROM requests
             WHERE code = ? AND user_id = ?
-        """, (
-            code,
-            user_id,
-        )).fetchone()
+        """, (code, user_id)).fetchone()
 
     return decode_order(row)
 
@@ -238,15 +254,18 @@ def get_user_orders(user_id, limit=10):
             WHERE user_id = ?
             ORDER BY id DESC
             LIMIT ?
-        """, (
-            user_id,
-            limit,
-        )).fetchall()
+        """, (user_id, limit)).fetchall()
 
-    return [
-        decode_order(row)
-        for row in rows
-    ]
+    return [decode_order(row) for row in rows]
+
+
+def get_owned_order(order_id, user_id):
+    order = get_order(order_id)
+
+    if not order or order["user_id"] != user_id:
+        return None
+
+    return order
 
 
 def update_order(order_id, **fields):
@@ -267,9 +286,7 @@ def update_order(order_id, **fields):
 
     for key, value in fields.items():
         if key not in allowed:
-            raise ValueError(
-                f"Invalid field: {key}"
-            )
+            raise ValueError(f"Invalid field: {key}")
 
         if key == "answers":
             value = json.dumps(
@@ -287,8 +304,7 @@ def update_order(order_id, **fields):
     )
 
     columns = ", ".join(
-        f"{key} = ?"
-        for key in updates
+        f"{key} = ?" for key in updates
     )
 
     values = list(updates.values())
@@ -313,7 +329,7 @@ STATUS_LABELS = {
     "quote_accepted": "🏦 منتظر ارسال رسید پرداخت",
     "receipt_sent": "🧾 رسید ارسال شده و منتظر تأیید",
     "paid": "✅ پرداخت تأیید شده",
-    "declined": "❌ پیشنهاد رد شده",
+    "declined": "❌ پیشنهاد قیمت رد شده",
     "rejected": "🚫 سفارش رد شده",
     "cancelled": "🚫 سفارش لغو شده",
 }
@@ -335,11 +351,7 @@ def is_admin(user_id):
 
 
 def get_questions(service):
-    return (
-        SITE_QUESTIONS
-        if service == "site"
-        else BOT_QUESTIONS
-    )
+    return SITE_QUESTIONS if service == "site" else BOT_QUESTIONS
 
 
 # =========================================================
@@ -541,11 +553,11 @@ BOT_QUESTIONS = [
 
 
 # =========================================================
-# 🧭 منوی اصلی
+# 🧭 منوی اصلی و عضویت کانال
 # =========================================================
 
 def main_menu():
-    keyboard = [
+    return InlineKeyboardMarkup([
         [
             InlineKeyboardButton(
                 "🌐 طراحی سایت",
@@ -568,9 +580,7 @@ def main_menu():
                 callback_data="menu:support"
             )
         ],
-    ]
-
-    return InlineKeyboardMarkup(keyboard)
+    ])
 
 
 async def show_main_menu(chat_id, context, text=None):
@@ -587,10 +597,6 @@ async def show_main_menu(chat_id, context, text=None):
     )
 
 
-# =========================================================
-# 🔐 عضویت اجباری کانال
-# =========================================================
-
 async def is_member(context, user_id):
     if is_admin(user_id):
         return True
@@ -602,9 +608,7 @@ async def is_member(context, user_id):
         )
 
         return member.status in (
-            "creator",
-            "administrator",
-            "member",
+            "creator", "administrator", "member"
         )
 
     except TelegramError:
@@ -657,7 +661,7 @@ async def require_membership(update, context):
 
 
 # =========================================================
-# 🚀 دستور /start
+# 🚀 شروع و دستورات اولیه
 # =========================================================
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -676,10 +680,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
     )
 
-
-# =========================================================
-# 🆕 دستور /neworder
-# =========================================================
 
 async def neworder(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not await require_membership(update, context):
@@ -706,6 +706,23 @@ async def neworder(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data.clear()
+
+    await update.effective_message.reply_text(
+        "🚫 عملیات جاری لغو شد."
+    )
+
+    if await is_member(
+        context,
+        update.effective_user.id
+    ):
+        await show_main_menu(
+            update.effective_chat.id,
+            context
+        )
+
+
 # =========================================================
 # 📝 شروع فرم سفارش
 # =========================================================
@@ -722,6 +739,31 @@ async def begin_form(chat_id, context, service):
         "step": "name",
     }
 
+    if service == "site":
+        sample_keyboard = [
+            [
+                InlineKeyboardButton(
+                    "مشاهده نمونه سایت فروشگاهی",
+                    url=SAMPLE_STORE_SITE
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "مشاهده نمونه سایت خبری حرفه‌ای و نیمه‌حرفه‌ای",
+                    url=SAMPLE_NEWS_SITE
+                )
+            ],
+        ]
+
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=(
+                "🌐 قبل از ثبت سفارش طراحی سایت، "
+                "می‌توانید نمونه‌های زیر را مشاهده کنید:"
+            ),
+            reply_markup=InlineKeyboardMarkup(sample_keyboard)
+        )
+
     await context.bot.send_message(
         chat_id=chat_id,
         text=(
@@ -731,33 +773,20 @@ async def begin_form(chat_id, context, service):
     )
 
 
-# =========================================================
-# 📋 نمایش سؤال
-# 🔹 بدون نمایش شمارنده سؤال
-# 🔹 بدون دکمه لغو در میان فرم
-# =========================================================
-
 async def show_question(chat_id, context):
     form = context.user_data.get("form")
 
     if not form:
         return
 
-    questions = get_questions(
-        form["service"]
-    )
-
+    questions = get_questions(form["service"])
     index = form["index"]
 
     if index >= len(questions):
-        await ask_details_choice(
-            chat_id,
-            context
-        )
+        await ask_details_choice(chat_id, context)
         return
 
     question = questions[index]
-
     keyboard = []
 
     for option_index, option in enumerate(question["options"]):
@@ -776,7 +805,7 @@ async def show_question(chat_id, context):
 
 
 # =========================================================
-# 📝 توضیحات تکمیلی
+# 📝 توضیحات تکمیلی — منطق اصلاح‌شده
 # =========================================================
 
 async def ask_details_choice(chat_id, context):
@@ -806,45 +835,49 @@ async def ask_details_choice(chat_id, context):
         chat_id=chat_id,
         text=(
             "📝 آیا درباره سفارش خود توضیح تکمیلی دارید؟\n\n"
-            "✍️ لطفاً یکی از گزینه‌ها را انتخاب کنید."
+            "✍️ در صورت داشتن توضیح، گزینه اول را بزنید.\n"
+            "✅ اگر توضیح دیگری ندارید، گزینه دوم را بزنید."
         ),
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
 
 
-async def ask_details_text(chat_id, context, selected_option):
+async def ask_details_text(chat_id, context):
     form = context.user_data.get("form")
 
     if not form:
         return
 
     form["step"] = "detail_text"
-    form["detail_option"] = selected_option
 
-    if selected_option == "yes":
-        prompt = (
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text=(
             "✍️ لطفاً توضیحات تکمیلی خود را بنویسید.\n\n"
             "💡 مثلاً امکانات خاص، سلیقه ظاهری یا جزئیات بیشتری "
             "که درباره سفارش دارید."
         )
-    else:
-        prompt = (
-            "✅ گزینه «حرفی ندارم» را انتخاب کردید.\n\n"
-            "📝 لطفاً درباره همین بخش یک پاسخ کوتاه بنویسید.\n\n"
-            "💡 مثلاً بنویسید چه نکته‌ای برایتان مهم است یا "
-            "چه جزئیاتی باید در سفارش در نظر گرفته شود.\n\n"
-            "اگر واقعاً توضیح دیگری ندارید، می‌توانید دقیقاً بنویسید:\n"
-            "«حرفی ندارم»"
-        )
-
-    await context.bot.send_message(
-        chat_id=chat_id,
-        text=prompt
     )
 
 
+async def finish_details(chat_id, context, details):
+    """
+    توضیحات را ذخیره می‌کند و مستقیماً پیش‌نمایش را نشان می‌دهد.
+    برای گزینه «حرفی ندارم» نیز همین تابع با متن ثابت اجرا می‌شود.
+    """
+    form = context.user_data.get("form")
+
+    if not form:
+        return
+
+    form["answers"]["details"] = details
+    form["step"] = "review"
+
+    await show_review(chat_id, context)
+
+
 # =========================================================
-# 📄 ساخت پیش‌نمایش سفارش
+# 📄 پیش‌نمایش سفارش مشتری
 # =========================================================
 
 def build_form_summary(form):
@@ -870,17 +903,16 @@ def build_form_summary(form):
             "❔ بدون پاسخ"
         )
 
-        lines.append("")
-        lines.append(question["text"])
-        lines.append(f"➡️ {answer}")
+        lines.extend([
+            "",
+            question["text"],
+            f"➡️ {answer}",
+        ])
 
     lines.extend([
         "",
         "📝 توضیحات تکمیلی:",
-        form["answers"].get(
-            "details",
-            "❔ بدون پاسخ"
-        ),
+        form["answers"].get("details", "حرفی ندارم"),
     ])
 
     return "\n".join(lines)
@@ -917,19 +949,16 @@ async def show_review(chat_id, context):
 
 
 # =========================================================
-# 📥 ارسال سفارش برای مدیر
+# 👨‍💼 قالب کامل سفارش برای مدیر
 # =========================================================
 
-def site_base_for_order(order):
-    site_type = order["answers"].get(
-        "site_type",
-        ""
-    )
+def get_admin_site_prices(order):
+    site_type = order["answers"].get("site_type", "")
 
-    return SITE_BASE_PRICES.get(
-        site_type,
-        7_000_000
-    )
+    if "اختصاصی و پیشرفته" in site_type:
+        return ADVANCED_SITE_PRICES
+
+    return NORMAL_SITE_PRICES
 
 
 def admin_order_text(order):
@@ -962,38 +991,49 @@ def admin_order_text(order):
     for question in get_questions(order["service"]):
         answer = order["answers"].get(
             question["key"],
-            "❔"
+            "❔ بدون پاسخ"
         )
 
-        lines.append("")
-        lines.append(question["text"])
-        lines.append(f"➡️ {answer}")
+        lines.extend([
+            "",
+            question["text"],
+            f"➡️ {answer}",
+        ])
 
     lines.extend([
         "",
         "📝 توضیحات تکمیلی:",
-        order["answers"].get("details", "❔"),
+        order["answers"].get("details", "حرفی ندارم"),
     ])
 
     if order["service"] == "site":
-        base = site_base_for_order(order)
+        prices = get_admin_site_prices(order)
 
         lines.extend([
             "",
-            "🔒 اطلاعات قیمت مخصوص مدیر:",
-            f"💰 قیمت پایه داخلی: {money(base)}",
-            "📌 پنج قیمت آماده با فاصله ۵۰۰ هزار تومان:",
+            "━━━━━━━━━━━━━━━━━━",
+            "🔒 اطلاعات قیمت مخصوص مدیر",
+            "━━━━━━━━━━━━━━━━━━",
+            f"💰 قیمت پایه داخلی: {money(prices[0])}",
+            "📌 قیمت‌های آماده مدیر:",
         ])
 
-        for i in range(5):
+        for index, amount in enumerate(prices, start=1):
             lines.append(
-                f"{i + 1}️⃣ {money(base + i * 500_000)}"
+                f"{index}️⃣ {money(amount)}"
             )
+
+        lines.append(
+            "✍️ امکان وارد کردن مبلغ دلخواه نیز وجود دارد."
+        )
 
     else:
         lines.extend([
             "",
-            "🤖 برای این سفارش قیمت پایه تعریف نشده است.",
+            "━━━━━━━━━━━━━━━━━━",
+            "🔒 اطلاعات قیمت مخصوص مدیر",
+            "━━━━━━━━━━━━━━━━━━",
+            "🤖 برای ساخت ربات قیمت ثابت تعریف نشده است.",
             "💰 مبلغ دلخواه را خودتان وارد کنید.",
         ])
 
@@ -1035,13 +1075,12 @@ async def send_admin_order(context, order_id):
 
 
 # =========================================================
-# ✅ ثبت سفارش
+# 📥 ثبت نهایی سفارش
 # =========================================================
 
 async def submit_form(update, context):
     query = update.callback_query
     user = query.from_user
-
     form = context.user_data.get("form")
 
     if not form or form.get("step") != "review":
@@ -1058,7 +1097,7 @@ async def submit_form(update, context):
 
     if "details" not in form["answers"]:
         await query.message.reply_text(
-            "⚠️ لطفاً بخش توضیحات تکمیلی را تکمیل کنید."
+            "⚠️ بخش توضیحات تکمیلی تکمیل نشده است."
         )
         return
 
@@ -1072,16 +1111,13 @@ async def submit_form(update, context):
             answers=form["answers"],
         )
 
-        await send_admin_order(
-            context,
-            order_id
-        )
+        await send_admin_order(context, order_id)
 
         await query.message.reply_text(
             "🎉 سفارش شما با موفقیت برای بررسی ارسال شد!\n\n"
             f"🔐 کد پیگیری: {code}\n\n"
             "📦 برای مشاهده وضعیت سفارش از دکمه "
-            "«مشاهده سفارش‌های من» در منوی اصلی استفاده کنید.",
+            "«مشاهده سفارش‌های من» استفاده کنید.",
             reply_markup=InlineKeyboardMarkup([
                 [
                     InlineKeyboardButton(
@@ -1096,35 +1132,10 @@ async def submit_form(update, context):
 
     except Exception:
         logger.exception("Order submission failed")
-
         await query.message.reply_text(
             "❌ ثبت سفارش با خطا مواجه شد. لطفاً دوباره تلاش کنید."
-        )
-
-
-# =========================================================
-# 🚫 لغو عملیات جاری با دستور /cancel
-# =========================================================
-
-async def cancel(update, context):
-    context.user_data.clear()
-
-    await update.effective_message.reply_text(
-        "🚫 عملیات جاری لغو شد."
-    )
-
-    if await is_member(
-        context,
-        update.effective_user.id
-    ):
-        await show_main_menu(
-            update.effective_chat.id,
-            context
-        )
-
-
-# =========================================================
-# 🔎 پیگیری با دستور /track
+        )# =========================================================
+# 🔎 پیگیری سفارش
 # =========================================================
 
 async def track(update, context):
@@ -1135,6 +1146,39 @@ async def track(update, context):
 
     await update.effective_message.reply_text(
         "🔎 لطفاً کد پیگیری ۵ کاراکتری سفارش خود را ارسال کنید:"
+    )
+
+
+async def handle_tracking_text(message, user, context, text):
+    context.user_data.pop("tracking_wait", None)
+
+    code = text.strip().upper()
+
+    if not re.fullmatch(r"[A-Z0-9]{5}", code):
+        await message.reply_text(
+            "⚠️ کد پیگیری باید دقیقاً ۵ کاراکتر باشد."
+        )
+        return
+
+    order = get_order_by_code(code, user.id)
+
+    if not order:
+        await message.reply_text(
+            "❌ سفارشی با این کد برای حساب شما پیدا نشد."
+        )
+        return
+
+    service = (
+        "🌐 طراحی سایت"
+        if order["service"] == "site"
+        else "🤖 ساخت ربات"
+    )
+
+    await message.reply_text(
+        "🔎 نتیجه پیگیری سفارش\n\n"
+        f"🔐 کد: {order['code']}\n"
+        f"📌 وضعیت: {status_label(order['status'])}\n"
+        f"🛠️ نوع: {service}"
     )
 
 
@@ -1153,6 +1197,80 @@ async def support(update, context):
     )
 
 
+async def send_support_message(message, user, context, text):
+    context.user_data.pop("support_wait", None)
+
+    try:
+        await context.bot.send_message(
+            chat_id=ADMIN_ID,
+            text=(
+                "💬 پیام جدید پشتیبانی\n\n"
+                f"👤 نام: {user.full_name}\n"
+                f"🆔 شناسه کاربر: {user.id}\n"
+                f"🔗 نام کاربری: @{user.username or 'ندارد'}\n\n"
+                f"📝 پیام:\n{text}\n\n"
+                "📌 برای پاسخ:\n"
+                f"/reply {user.id} متن پاسخ"
+            )
+        )
+
+        await message.reply_text(
+            "✅ پیام شما برای پشتیبانی ارسال شد."
+        )
+
+    except TelegramError:
+        logger.exception("Support message failed")
+        await message.reply_text(
+            "❌ ارسال پیام انجام نشد. لطفاً بعداً دوباره تلاش کنید."
+        )
+
+
+async def reply_command(update, context):
+    if not is_admin(update.effective_user.id):
+        await update.effective_message.reply_text(
+            "⛔️ این دستور مخصوص مدیر است."
+        )
+        return
+
+    if len(context.args) < 2:
+        await update.effective_message.reply_text(
+            "📌 قالب دستور:\n/reply USER_ID متن پاسخ"
+        )
+        return
+
+    try:
+        user_id = int(context.args[0])
+    except ValueError:
+        await update.effective_message.reply_text(
+            "⚠️ شناسه کاربر معتبر نیست."
+        )
+        return
+
+    text = " ".join(context.args[1:]).strip()
+
+    if not text:
+        await update.effective_message.reply_text(
+            "⚠️ متن پاسخ خالی است."
+        )
+        return
+
+    try:
+        await context.bot.send_message(
+            chat_id=user_id,
+            text=f"💬 پاسخ پشتیبانی:\n\n{text}"
+        )
+
+        await update.effective_message.reply_text(
+            "✅ پاسخ برای مشتری ارسال شد."
+        )
+
+    except TelegramError:
+        logger.exception("Support reply failed")
+        await update.effective_message.reply_text(
+            "❌ ارسال پاسخ انجام نشد."
+        )
+
+
 # =========================================================
 # 📚 راهنمای ربات
 # =========================================================
@@ -1160,30 +1278,22 @@ async def support(update, context):
 async def help_command(update, context):
     await update.effective_message.reply_text(
         "📚 راهنمای استفاده از سایت‌یار\n\n"
-        "🌟 /start — نمایش منوی اصلی\n"
-        "🆕 /neworder — ثبت سفارش جدید\n"
-        "🔎 /track — پیگیری سفارش با کد ۵ کاراکتری\n"
-        "💬 /support — ارتباط با پشتیبانی\n"
-        "🚫 /cancel — لغو عملیات جاری\n"
-        "📚 /help — راهنما\n\n"
-        "📦 مشاهده سفارش‌های من از دکمه منوی اصلی انجام می‌شود.\n\n"
+        "/start — نمایش منوی اصلی\n"
+        "/neworder — ثبت سفارش جدید\n"
+        "/track — پیگیری سفارش با کد ۵ کاراکتری\n"
+        "/myorders — مشاهده سفارش‌های من\n"
+        "/support — ارتباط با پشتیبانی\n"
+        "/cancel — لغو عملیات جاری\n"
+        "/help — راهنما\n\n"
         "💰 پس از بررسی سفارش، پیشنهاد قیمت برای شما ارسال می‌شود.\n"
-        "🏦 پس از انتخاب قیمت، اطلاعات پرداخت نمایش داده خواهد شد."
-)# =========================================================
-# 📦 مشاهده سفارش‌های من
+        "🏦 پس از انتخاب مبلغ، اطلاعات پرداخت نمایش داده خواهد شد.\n"
+        "🧾 برای ارسال رسید، سفارش موردنظر را انتخاب کنید."
+    )
+
+
 # =========================================================
-
-def get_owned_order(order_id, user_id):
-    order = get_order(order_id)
-
-    if not order:
-        return None
-
-    if order["user_id"] != user_id:
-        return None
-
-    return order
-
+# 📦 مشاهده سفارش‌های مشتری
+# =========================================================
 
 async def show_my_orders(chat_id, user_id, context):
     orders = get_user_orders(user_id)
@@ -1199,11 +1309,7 @@ async def show_my_orders(chat_id, user_id, context):
         )
         return
 
-    lines = [
-        "📦 سفارش‌های شما",
-        "",
-    ]
-
+    lines = ["📦 سفارش‌های شما", ""]
     keyboard = []
 
     for order in orders:
@@ -1227,6 +1333,14 @@ async def show_my_orders(chat_id, user_id, context):
             )
         ])
 
+        if order["status"] == "quote_accepted":
+            keyboard.append([
+                InlineKeyboardButton(
+                    f"🧾 ارسال رسید سفارش {order['code']}",
+                    callback_data=f"receiptorder:{order['id']}"
+                )
+            ])
+
     keyboard.append([
         InlineKeyboardButton(
             "🏠 منوی اصلی",
@@ -1238,6 +1352,17 @@ async def show_my_orders(chat_id, user_id, context):
         chat_id=chat_id,
         text="\n".join(lines),
         reply_markup=InlineKeyboardMarkup(keyboard)
+    )
+
+
+async def myorders(update, context):
+    if not await require_membership(update, context):
+        return
+
+    await show_my_orders(
+        update.effective_chat.id,
+        update.effective_user.id,
+        context
     )
 
 
@@ -1260,12 +1385,10 @@ async def show_order_details(query, order):
         "📝 پاسخ‌ها:",
     ]
 
-    questions = get_questions(order["service"])
-
-    for question in questions:
+    for question in get_questions(order["service"]):
         answer = order["answers"].get(
             question["key"],
-            "❔"
+            "❔ بدون پاسخ"
         )
 
         lines.extend([
@@ -1277,7 +1400,7 @@ async def show_order_details(query, order):
     lines.extend([
         "",
         "📝 توضیحات تکمیلی:",
-        order["answers"].get("details", "❔"),
+        order["answers"].get("details", "حرفی ندارم"),
     ])
 
     if order.get("customer_price"):
@@ -1292,22 +1415,30 @@ async def show_order_details(query, order):
             f"📝 توضیح مدیر: {order['edit_reason']}",
         ])
 
+    keyboard = []
+
+    if order["status"] == "quote_accepted":
+        keyboard.append([
+            InlineKeyboardButton(
+                "🧾 انتخاب این سفارش برای ارسال رسید",
+                callback_data=f"receiptorder:{order['id']}"
+            )
+        ])
+
     await query.message.reply_text(
-        "\n".join(lines)
+        "\n".join(lines),
+        reply_markup=(
+            InlineKeyboardMarkup(keyboard)
+            if keyboard else None
+        )
     )
 
 
 # =========================================================
-# 💰 ساخت سه گزینه قیمت برای مشتری
-# مبلغ پایه از انتخاب مدیر گرفته می‌شود.
-# مشتری فقط سه مبلغ پیشنهادی را می‌بیند.
+# 💰 ارسال سه گزینه قیمت برای مشتری
 # =========================================================
 
-async def send_customer_price_options(
-    context,
-    order_id,
-    base_amount
-):
+async def send_customer_price_options(context, order_id, base_amount):
     order = get_order(order_id)
 
     if not order:
@@ -1358,7 +1489,6 @@ async def send_customer_price_options(
 
 # =========================================================
 # 🏦 اطلاعات پرداخت
-# شماره شبا فقط در دکمه کپی است و در متن پیام نمایش داده نمی‌شود.
 # =========================================================
 
 async def send_payment_info(chat_id, context, order):
@@ -1371,21 +1501,25 @@ async def send_payment_info(chat_id, context, order):
         )
         return
 
+    context.user_data["awaiting_receipt_order"] = order["id"]
+
     keyboard = [
         [
             InlineKeyboardButton(
                 "📋 کپی مبلغ پرداخت",
-                copy_text=CopyTextButton(
-                    text=str(amount)
-                )
+                copy_text=CopyTextButton(text=str(amount))
             )
         ],
         [
             InlineKeyboardButton(
                 "🏦 کپی شماره شبا",
-                copy_text=CopyTextButton(
-                    text=BANK_IBAN
-                )
+                copy_text=CopyTextButton(text=BANK_IBAN)
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "🧾 انتخاب این سفارش برای ارسال رسید",
+                callback_data=f"receiptorder:{order['id']}"
             )
         ],
     ]
@@ -1394,6 +1528,7 @@ async def send_payment_info(chat_id, context, order):
         chat_id=chat_id,
         text=(
             "🏦 اطلاعات پرداخت سفارش شما\n\n"
+            f"🔐 کد سفارش: {order['code']}\n"
             f"👤 صاحب حساب: {BANK_OWNER}\n"
             f"💰 مبلغ قابل پرداخت: {money(amount)}\n\n"
             "📋 برای کپی مبلغ یا شماره شبا، دکمه مربوطه را بزنید.\n\n"
@@ -1404,18 +1539,15 @@ async def send_payment_info(chat_id, context, order):
 
 
 # =========================================================
-# 👨‍💼 پنل انتخاب قیمت توسط مدیر
+# 👨‍💼 انتخاب قیمت توسط مدیر
 # =========================================================
 
 async def show_admin_price_menu(query, order):
     if order["service"] == "site":
-        base = site_base_for_order(order)
-
+        prices = get_admin_site_prices(order)
         keyboard = []
 
-        for index in range(5):
-            amount = base + (index * 500_000)
-
+        for index, amount in enumerate(prices):
             keyboard.append([
                 InlineKeyboardButton(
                     f"💰 قیمت {index + 1}: {money(amount)}",
@@ -1430,19 +1562,30 @@ async def show_admin_price_menu(query, order):
             )
         ])
 
+        if "اختصاصی و پیشرفته" in order["answers"].get("site_type", ""):
+            description = (
+                "📌 نوع سایت: اختصاصی و پیشرفته\n"
+                "💰 بازه قیمت داخلی: ۲۵ تا ۲۷ میلیون تومان\n"
+                "📌 تعداد گزینه‌ها: ۵ مبلغ با فاصله ۵۰۰ هزار تومان"
+            )
+        else:
+            description = (
+                "📌 قیمت‌های داخلی سایت‌های معمولی\n"
+                "💰 بازه: ۷ تا ۱۰ میلیون تومان\n"
+                "📌 تعداد گزینه‌ها: ۷ مبلغ با فاصله ۵۰۰ هزار تومان"
+            )
+
         await query.message.reply_text(
             "👨‍💼 انتخاب قیمت سفارش طراحی سایت\n\n"
-            f"🔒 قیمت پایه داخلی: {money(base)}\n\n"
-            "📌 پنج گزینه با فاصله ۵۰۰ هزار تومان آماده شده است.\n"
-            "✍️ همچنین می‌توانید مبلغ دلخواه وارد کنید.\n\n"
-            "⚠️ قیمت پایه و گزینه‌های مدیریتی برای مشتری نمایش داده نمی‌شوند.",
+            f"{description}\n\n"
+            "مشتری فقط سه مبلغ پیشنهادی بر اساس مبلغ انتخابی شما را می‌بیند.",
             reply_markup=InlineKeyboardMarkup(keyboard)
         )
 
     else:
         await query.message.reply_text(
-            "🤖 برای ساخت ربات قیمت پایه از قبل تعریف نشده است.\n\n"
-            "✍️ مبلغ دلخواه خود را انتخاب کنید.",
+            "🤖 برای ساخت ربات قیمت ثابت تعریف نشده است.\n\n"
+            "✍️ مبلغ دلخواه خود را وارد کنید.",
             reply_markup=InlineKeyboardMarkup([
                 [
                     InlineKeyboardButton(
@@ -1455,7 +1598,7 @@ async def show_admin_price_menu(query, order):
 
 
 # =========================================================
-# 📝 انتخاب بخش موردنیاز برای ویرایش توسط مدیر
+# 📝 ابزار اصلاح سفارش توسط مدیر
 # =========================================================
 
 async def show_admin_edit_sections(query, order):
@@ -1469,12 +1612,10 @@ async def show_admin_edit_sections(query, order):
                 "📱 شماره تماس",
                 callback_data=f"admin:section:{order['id']}:phone"
             ),
-        ],
+        ]
     ]
 
-    for index, question in enumerate(
-        get_questions(order["service"])
-    ):
+    for index, question in enumerate(get_questions(order["service"])):
         keyboard.append([
             InlineKeyboardButton(
                 f"✏️ {question['text']}",
@@ -1491,8 +1632,8 @@ async def show_admin_edit_sections(query, order):
 
     await query.message.reply_text(
         "📝 انتخاب بخش برای اصلاح\n\n"
-        "👨‍💼 لطفاً دقیقاً مشخص کنید مشتری کدام قسمت را باید ویرایش کند.\n\n"
-        "💡 برای مثال می‌توانید بخش «دامنه و هاست» یا «پنل مدیریت» را انتخاب کنید.",
+        "👨‍💼 مشخص کنید مشتری کدام قسمت را باید ویرایش کند.\n\n"
+        "💡 پس از انتخاب بخش، دلیل اصلاح را بنویسید.",
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
 
@@ -1510,8 +1651,7 @@ def edit_field_title(order, field):
     if field.startswith("q"):
         try:
             index = int(field[1:])
-            question = get_questions(order["service"])[index]
-            return question["text"]
+            return get_questions(order["service"])[index]["text"]
         except (ValueError, IndexError):
             return "📝 بخش انتخاب‌شده"
 
@@ -1519,75 +1659,7 @@ def edit_field_title(order, field):
 
 
 # =========================================================
-# 🔎 پیگیری سفارش
-# =========================================================
-
-async def handle_tracking_text(message, user, context, text):
-    context.user_data.pop("tracking_wait", None)
-
-    code = text.strip().upper()
-
-    if not re.fullmatch(r"[A-Z0-9]{5}", code):
-        await message.reply_text(
-            "⚠️ کد پیگیری باید دقیقاً ۵ کاراکتر باشد."
-        )
-        return
-
-    order = get_order_by_code(
-        code,
-        user.id
-    )
-
-    if not order:
-        await message.reply_text(
-            "❌ سفارشی با این کد برای حساب شما پیدا نشد."
-        )
-        return
-
-    await message.reply_text(
-        "🔎 نتیجه پیگیری سفارش\n\n"
-        f"🔐 کد: {order['code']}\n"
-        f"📌 وضعیت: {status_label(order['status'])}\n"
-        f"🛠️ نوع: "
-        f"{'🌐 طراحی سایت' if order['service'] == 'site' else '🤖 ساخت ربات'}"
-    )
-
-
-# =========================================================
-# 💬 پیام پشتیبانی
-# =========================================================
-
-async def send_support_message(message, user, context, text):
-    context.user_data.pop("support_wait", None)
-
-    try:
-        await context.bot.send_message(
-            chat_id=ADMIN_ID,
-            text=(
-                "💬 پیام جدید پشتیبانی\n\n"
-                f"👤 نام: {user.full_name}\n"
-                f"🆔 شناسه کاربر: {user.id}\n"
-                f"🔗 نام کاربری: @{user.username or 'ندارد'}\n\n"
-                f"📝 پیام:\n{text}\n\n"
-                "📌 برای پاسخ:\n"
-                f"/reply {user.id} متن پاسخ"
-            )
-        )
-
-        await message.reply_text(
-            "✅ پیام شما برای پشتیبانی ارسال شد."
-        )
-
-    except TelegramError:
-        logger.exception("Support message failed")
-
-        await message.reply_text(
-            "❌ ارسال پیام انجام نشد. لطفاً بعداً دوباره تلاش کنید."
-        )
-
-
-# =========================================================
-# 🔢 تبدیل مبلغ واردشده به عدد
+# 🔢 تبدیل مبلغ
 # =========================================================
 
 def parse_amount(text):
@@ -1597,7 +1669,6 @@ def parse_amount(text):
     )
 
     value = str(text).strip().translate(digit_map)
-
     value = value.replace(",", "")
     value = value.replace("٬", "")
     value = value.replace("تومان", "")
@@ -1616,20 +1687,14 @@ def parse_amount(text):
 
 
 # =========================================================
-# 📝 تکمیل اصلاح مشتری و ارسال مجدد برای مدیر
+# ✏️ تکمیل اصلاح مشتری
 # =========================================================
 
-async def complete_customer_edit(
-    message,
-    context,
-    order_id
-):
+async def complete_customer_edit(message, context, order_id):
     order = get_order(order_id)
 
     if not order:
-        await message.reply_text(
-            "❌ سفارش پیدا نشد."
-        )
+        await message.reply_text("❌ سفارش پیدا نشد.")
         return
 
     update_order(
@@ -1639,35 +1704,22 @@ async def complete_customer_edit(
         edit_field=None
     )
 
-    context.user_data.pop(
-        "customer_edit_wait",
-        None
-    )
-
-    context.user_data.pop(
-        "customer_edit_order",
-        None
-    )
+    context.user_data.pop("customer_edit_wait", None)
+    context.user_data.pop("customer_edit_order", None)
 
     await message.reply_text(
         "✅ تغییرات شما ذخیره شد.\n\n"
         "📨 سفارش دوباره برای بررسی مدیر ارسال شد."
     )
 
-    await send_admin_order(
-        context,
-        order_id
-    )
+    await send_admin_order(context, order_id)
 
 
 # =========================================================
-# 🧠 دریافت تمام پیام‌های متنی
+# 🧠 دریافت پیام‌های متنی
 # =========================================================
 
-async def handle_text(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
     user = update.effective_user
     text = (message.text or "").strip()
@@ -1684,32 +1736,23 @@ async def handle_text(
     if is_admin(user.id) and admin_wait:
         order_id = admin_wait["order_id"]
         wait_type = admin_wait["type"]
-
         order = get_order(order_id)
 
         if not order:
             context.user_data.pop("admin_wait", None)
-
-            await message.reply_text(
-                "❌ سفارش پیدا نشد."
-            )
+            await message.reply_text("❌ سفارش پیدا نشد.")
             return
 
-        # 💰 قیمت دلخواه
         if wait_type == "custom_price":
             amount = parse_amount(text)
 
             if amount is None:
                 await message.reply_text(
-                    "⚠️ مبلغ معتبر نیست.\n"
-                    "لطفاً فقط یک عدد مثبت وارد کنید."
+                    "⚠️ مبلغ معتبر نیست. لطفاً مبلغ مثبت را به تومان وارد کنید."
                 )
                 return
 
-            context.user_data.pop(
-                "admin_wait",
-                None
-            )
+            context.user_data.pop("admin_wait", None)
 
             await send_customer_price_options(
                 context,
@@ -1723,7 +1766,6 @@ async def handle_text(
             )
             return
 
-        # 📝 دلیل درخواست اصلاح
         if wait_type == "edit_reason":
             if len(text) < 5:
                 await message.reply_text(
@@ -1732,11 +1774,7 @@ async def handle_text(
                 return
 
             field = admin_wait["field"]
-
-            context.user_data.pop(
-                "admin_wait",
-                None
-            )
+            context.user_data.pop("admin_wait", None)
 
             update_order(
                 order_id,
@@ -1748,14 +1786,12 @@ async def handle_text(
             order = get_order(order_id)
             title = edit_field_title(order, field)
 
-            keyboard = [
-                [
-                    InlineKeyboardButton(
-                        "📝 ویرایش بخش انتخاب‌شده",
-                        callback_data=f"custedit:{order_id}"
-                    )
-                ]
-            ]
+            keyboard = [[
+                InlineKeyboardButton(
+                    "📝 ویرایش بخش انتخاب‌شده",
+                    callback_data=f"custedit:{order_id}"
+                )
+            ]]
 
             await context.bot.send_message(
                 chat_id=order["user_id"],
@@ -1773,7 +1809,6 @@ async def handle_text(
             )
             return
 
-        # 🚫 دلیل رد سفارش
         if wait_type == "reject_reason":
             if len(text) < 5:
                 await message.reply_text(
@@ -1781,10 +1816,7 @@ async def handle_text(
                 )
                 return
 
-            context.user_data.pop(
-                "admin_wait",
-                None
-            )
+            context.user_data.pop("admin_wait", None)
 
             update_order(
                 order_id,
@@ -1807,7 +1839,6 @@ async def handle_text(
             )
             return
 
-        # 🧾 دلیل رد رسید
         if wait_type == "receipt_reason":
             if len(text) < 5:
                 await message.reply_text(
@@ -1815,20 +1846,18 @@ async def handle_text(
                 )
                 return
 
-            context.user_data.pop(
-                "admin_wait",
-                None
-            )
+            context.user_data.pop("admin_wait", None)
 
             update_order(
                 order_id,
-                status="quote_accepted",
+                status="quote_accepted"
             )
 
             await context.bot.send_message(
                 chat_id=order["user_id"],
                 text=(
                     "⚠️ رسید پرداخت شما تأیید نشد.\n\n"
+                    f"🔐 کد سفارش: {order['code']}\n"
                     f"📝 دلیل:\n{text}\n\n"
                     "🧾 لطفاً رسید صحیح را دوباره ارسال کنید."
                 )
@@ -1851,17 +1880,10 @@ async def handle_text(
         order_id = customer_edit_wait["order_id"]
         field = customer_edit_wait["field"]
 
-        order = get_owned_order(
-            order_id,
-            user.id
-        )
+        order = get_owned_order(order_id, user.id)
 
         if not order or order["status"] != "needs_edit":
-            context.user_data.pop(
-                "customer_edit_wait",
-                None
-            )
-
+            context.user_data.pop("customer_edit_wait", None)
             await message.reply_text(
                 "❌ این سفارش در وضعیت قابل ویرایش نیست."
             )
@@ -1874,10 +1896,7 @@ async def handle_text(
                 )
                 return
 
-            update_order(
-                order_id,
-                full_name=text
-            )
+            update_order(order_id, full_name=text)
 
         elif field == "phone":
             digits = re.sub(r"\D", "", text)
@@ -1888,10 +1907,7 @@ async def handle_text(
                 )
                 return
 
-            update_order(
-                order_id,
-                phone=text
-            )
+            update_order(order_id, phone=text)
 
         elif field == "details":
             if len(text) < 3 and text != "حرفی ندارم":
@@ -1902,15 +1918,11 @@ async def handle_text(
 
             answers = order["answers"]
             answers["details"] = text
-
-            update_order(
-                order_id,
-                answers=answers
-            )
+            update_order(order_id, answers=answers)
 
         else:
             await message.reply_text(
-                "⚠️ بخش انتخاب‌شده برای ویرایش متنی نیست."
+                "⚠️ این بخش باید از طریق گزینه‌های ربات ویرایش شود."
             )
             return
 
@@ -1958,35 +1970,42 @@ async def handle_text(
             form["step"] = "question"
             form["index"] = 0
 
-            await show_question(
+            await show_question(user.id, context)
+            return
+
+        # تغییر مهم:
+        # اگر کاربر در مرحله انتخاب توضیحات، مستقیماً متن بفرستد،
+        # متن ذخیره می‌شود و ربات به پیش‌نمایش می‌رود.
+        if step == "detail_choice":
+            if len(text) < 2:
+                await message.reply_text(
+                    "⚠️ لطفاً توضیح خود را کامل‌تر بنویسید."
+                )
+                return
+
+            await finish_details(
                 user.id,
-                context
+                context,
+                text
             )
             return
 
         if step == "detail_text":
-            if text == "حرفی ندارم":
-                form["answers"]["details"] = "حرفی ندارم"
-
-            elif len(text) < 3:
+            if len(text) < 2:
                 await message.reply_text(
-                    "⚠️ لطفاً یک توضیح مرتبط بنویسید یا عبارت «حرفی ندارم» را ارسال کنید."
+                    "⚠️ لطفاً توضیحات خود را کامل‌تر بنویسید."
                 )
                 return
 
-            else:
-                form["answers"]["details"] = text
-
-            form["step"] = "review"
-
-            await show_review(
+            await finish_details(
                 user.id,
-                context
+                context,
+                text
             )
             return
 
     # -----------------------------------------------------
-    # 🔎 پیگیری سفارش
+    # 🔎 پیگیری
     # -----------------------------------------------------
 
     if context.user_data.get("tracking_wait"):
@@ -2018,35 +2037,54 @@ async def handle_text(
 
 
 # =========================================================
-# 🧾 دریافت رسید پرداخت مشتری
+# 🧾 دریافت رسید پرداخت
 # =========================================================
 
-async def receive_receipt(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+async def receive_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
     user = update.effective_user
 
     if not user:
         return
 
-    orders = get_user_orders(
-        user.id,
-        limit=30
+    selected_order_id = context.user_data.get(
+        "awaiting_receipt_order"
     )
 
-    order = next(
-        (
+    order = None
+
+    if selected_order_id:
+        order = get_owned_order(
+            selected_order_id,
+            user.id
+        )
+
+        if not order or order["status"] != "quote_accepted":
+            order = None
+
+    if not order:
+        orders = get_user_orders(user.id, limit=30)
+
+        waiting_orders = [
             item for item in orders
             if item["status"] == "quote_accepted"
-        ),
-        None
-    )
+        ]
+
+        if len(waiting_orders) == 1:
+            order = waiting_orders[0]
+
+        elif len(waiting_orders) > 1:
+            await message.reply_text(
+                "⚠️ شما چند سفارش منتظر رسید دارید.\n\n"
+                "📦 ابتدا از بخش «مشاهده سفارش‌های من» "
+                "سفارش موردنظر را انتخاب کنید و سپس رسید را بفرستید."
+            )
+            return
 
     if not order:
         await message.reply_text(
-            "⚠️ سفارش فعالی که منتظر رسید پرداخت باشد پیدا نشد."
+            "⚠️ سفارش فعالی که منتظر رسید پرداخت باشد پیدا نشد.\n\n"
+            "📦 وضعیت سفارش‌ها را از بخش «مشاهده سفارش‌های من» بررسی کنید."
         )
         return
 
@@ -2091,6 +2129,11 @@ async def receive_receipt(
             status="receipt_sent"
         )
 
+        context.user_data.pop(
+            "awaiting_receipt_order",
+            None
+        )
+
         await message.reply_text(
             "✅ رسید شما برای مدیر ارسال شد.\n\n"
             "⏳ پس از بررسی، نتیجه برایتان ارسال می‌شود."
@@ -2098,58 +2141,8 @@ async def receive_receipt(
 
     except TelegramError:
         logger.exception("Receipt forwarding failed")
-
         await message.reply_text(
             "❌ ارسال رسید با مشکل مواجه شد. لطفاً دوباره تلاش کنید."
-        )
-
-
-# =========================================================
-# 💬 پاسخ مدیر به پیام پشتیبانی
-# دستور: /reply USER_ID متن پاسخ
-# =========================================================
-
-async def reply_command(update, context):
-    if not is_admin(update.effective_user.id):
-        await update.effective_message.reply_text(
-            "⛔️ این دستور مخصوص مدیر است."
-        )
-        return
-
-    if len(context.args) < 2:
-        await update.effective_message.reply_text(
-            "📌 قالب دستور:\n"
-            "/reply USER_ID متن پاسخ"
-        )
-        return
-
-    try:
-        user_id = int(context.args[0])
-    except ValueError:
-        await update.effective_message.reply_text(
-            "⚠️ شناسه کاربر معتبر نیست."
-        )
-        return
-
-    text = " ".join(
-        context.args[1:]
-    ).strip()
-
-    try:
-        await context.bot.send_message(
-            chat_id=user_id,
-            text=f"💬 پاسخ پشتیبانی:\n\n{text}"
-        )
-
-        await update.effective_message.reply_text(
-            "✅ پاسخ با موفقیت ارسال شد."
-        )
-
-    except TelegramError:
-        logger.exception("Support reply failed")
-
-        await update.effective_message.reply_text(
-            "❌ ارسال پاسخ انجام نشد."
         )
 
 
@@ -2157,10 +2150,7 @@ async def reply_command(update, context):
 # 🧠 مدیریت دکمه‌های ربات
 # =========================================================
 
-async def button_handler(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     user = query.from_user
     data = query.data or ""
@@ -2168,7 +2158,7 @@ async def button_handler(
     await query.answer()
 
     # -----------------------------------------------------
-    # ✅ بررسی عضویت
+    # بررسی عضویت کانال
     # -----------------------------------------------------
 
     if data == "check_join":
@@ -2176,20 +2166,15 @@ async def button_handler(
             await query.message.reply_text(
                 "✅ عضویت شما تأیید شد."
             )
-
-            await show_main_menu(
-                user.id,
-                context
-            )
+            await show_main_menu(user.id, context)
         else:
             await query.message.reply_text(
                 "⚠️ هنوز عضویت شما تأیید نشده است."
             )
-
         return
 
     # -----------------------------------------------------
-    # 👨‍💼 دکمه‌های مدیر
+    # دکمه‌های مدیر
     # -----------------------------------------------------
 
     if data.startswith("admin:"):
@@ -2219,7 +2204,6 @@ async def button_handler(
             )
             return
 
-        # ✅ بررسی و اعلام قیمت
         if action == "approve":
             if order["status"] != "pending_admin":
                 await query.message.reply_text(
@@ -2227,13 +2211,9 @@ async def button_handler(
                 )
                 return
 
-            await show_admin_price_menu(
-                query,
-                order
-            )
+            await show_admin_price_menu(query, order)
             return
 
-        # 💰 قیمت‌های آماده مدیر
         if action == "price":
             if order["service"] != "site":
                 await query.message.reply_text(
@@ -2255,11 +2235,12 @@ async def button_handler(
             except ValueError:
                 return
 
-            if not 0 <= index < 5:
+            prices = get_admin_site_prices(order)
+
+            if not 0 <= index < len(prices):
                 return
 
-            base = site_base_for_order(order)
-            amount = base + index * 500_000
+            amount = prices[index]
 
             await send_customer_price_options(
                 context,
@@ -2269,11 +2250,12 @@ async def button_handler(
 
             await query.message.reply_text(
                 "✅ سه گزینه قیمت برای مشتری ارسال شد.\n\n"
-                f"💰 مبلغ مبنای شما: {money(amount)}"
+                f"💰 مبلغ انتخابی شما: {money(amount)}\n"
+                f"💰 گزینه دوم مشتری: {money(amount + 500_000)}\n"
+                f"💰 گزینه سوم مشتری: {money(amount + 1_000_000)}"
             )
             return
 
-        # ✍️ مبلغ دلخواه مدیر
         if action == "custom":
             if order["status"] != "pending_admin":
                 await query.message.reply_text(
@@ -2287,11 +2269,11 @@ async def button_handler(
             }
 
             await query.message.reply_text(
-                "✍️ لطفاً مبلغ دلخواه را به تومان وارد کنید:"
+                "✍️ لطفاً مبلغ دلخواه را به تومان وارد کنید:\n\n"
+                "📌 فقط عدد وارد کنید؛ مثلاً ۸۰۰۰۰۰۰"
             )
             return
 
-        # 📝 انتخاب بخش برای اصلاح
         if action == "edit":
             if order["status"] != "pending_admin":
                 await query.message.reply_text(
@@ -2299,13 +2281,9 @@ async def button_handler(
                 )
                 return
 
-            await show_admin_edit_sections(
-                query,
-                order
-            )
+            await show_admin_edit_sections(query, order)
             return
 
-        # 📝 انتخاب بخش موردنیاز برای اصلاح
         if action == "section":
             if order["status"] != "pending_admin":
                 await query.message.reply_text(
@@ -2318,11 +2296,7 @@ async def button_handler(
 
             field = parts[3]
 
-            valid_fields = {
-                "name",
-                "phone",
-                "details",
-            }
+            valid_fields = {"name", "phone", "details"}
 
             if field.startswith("q"):
                 try:
@@ -2343,10 +2317,7 @@ async def button_handler(
                 "field": field,
             }
 
-            title = edit_field_title(
-                order,
-                field
-            )
+            title = edit_field_title(order, field)
 
             await query.message.reply_text(
                 "📝 بخش موردنظر انتخاب شد:\n"
@@ -2356,7 +2327,6 @@ async def button_handler(
             )
             return
 
-        # 🚫 رد سفارش با دلیل اجباری
         if action == "reject":
             if order["status"] != "pending_admin":
                 await query.message.reply_text(
@@ -2375,7 +2345,6 @@ async def button_handler(
             )
             return
 
-        # ✅ تأیید رسید
         if action == "receipt_ok":
             if order["status"] != "receipt_sent":
                 await query.message.reply_text(
@@ -2383,10 +2352,7 @@ async def button_handler(
                 )
                 return
 
-            update_order(
-                order_id,
-                status="paid"
-            )
+            update_order(order_id, status="paid")
 
             await context.bot.send_message(
                 chat_id=order["user_id"],
@@ -2402,7 +2368,6 @@ async def button_handler(
             )
             return
 
-        # ⚠️ رد رسید با دلیل اجباری
         if action == "receipt_no":
             if order["status"] != "receipt_sent":
                 await query.message.reply_text(
@@ -2422,63 +2387,43 @@ async def button_handler(
             return
 
     # -----------------------------------------------------
-    # 🔐 بررسی عضویت کاربران
+    # بررسی عضویت کاربران
     # -----------------------------------------------------
 
     if not await is_member(context, user.id):
-        await ask_to_join(
-            user.id,
-            context
-        )
+        await ask_to_join(user.id, context)
         return
 
     # -----------------------------------------------------
-    # 🧭 منوی اصلی
+    # منوی اصلی
     # -----------------------------------------------------
 
     if data == "menu:home":
         context.user_data.clear()
-
-        await show_main_menu(
-            user.id,
-            context
-        )
+        await show_main_menu(user.id, context)
         return
 
     if data == "menu:site":
-        await begin_form(
-            user.id,
-            context,
-            "site"
-        )
+        await begin_form(user.id, context, "site")
         return
 
     if data == "menu:bot":
-        await begin_form(
-            user.id,
-            context,
-            "bot"
-        )
+        await begin_form(user.id, context, "bot")
         return
 
     if data == "menu:myorders":
-        await show_my_orders(
-            user.id,
-            user.id,
-            context
-        )
+        await show_my_orders(user.id, user.id, context)
         return
 
     if data == "menu:support":
         context.user_data["support_wait"] = True
-
         await query.message.reply_text(
             "💬 لطفاً پیام خود را برای پشتیبانی ارسال کنید."
         )
         return
 
     # -----------------------------------------------------
-    # 📦 جزئیات سفارش خود کاربر
+    # جزئیات سفارش
     # -----------------------------------------------------
 
     if data.startswith("myorder:"):
@@ -2487,10 +2432,7 @@ async def button_handler(
         except (ValueError, IndexError):
             return
 
-        order = get_owned_order(
-            order_id,
-            user.id
-        )
+        order = get_owned_order(order_id, user.id)
 
         if not order:
             await query.message.reply_text(
@@ -2498,14 +2440,11 @@ async def button_handler(
             )
             return
 
-        await show_order_details(
-            query,
-            order
-        )
+        await show_order_details(query, order)
         return
 
     # -----------------------------------------------------
-    # 📝 پاسخ به سؤال‌های فرم
+    # پاسخ به سؤال‌های فرم
     # -----------------------------------------------------
 
     if data.startswith("ans:"):
@@ -2534,9 +2473,7 @@ async def button_handler(
             )
             return
 
-        questions = get_questions(
-            form["service"]
-        )
+        questions = get_questions(form["service"])
 
         if not 0 <= question_index < len(questions):
             return
@@ -2552,44 +2489,42 @@ async def button_handler(
 
         form["index"] += 1
 
-        await show_question(
-            user.id,
-            context
-        )
+        await show_question(user.id, context)
         return
 
     # -----------------------------------------------------
-    # ✍️ انتخاب وضعیت توضیحات تکمیلی
+    # توضیحات تکمیلی — رفتار جدید
     # -----------------------------------------------------
 
-    if data in ("detail:yes", "detail:no"):
+    if data == "detail:yes":
         form = context.user_data.get("form")
 
         if not form or form.get("step") != "detail_choice":
             return
 
-        selected = (
-            "yes"
-            if data == "detail:yes"
-            else "no"
-        )
+        await ask_details_text(user.id, context)
+        return
 
-        await ask_details_text(
+    if data == "detail:no":
+        form = context.user_data.get("form")
+
+        if not form or form.get("step") != "detail_choice":
+            return
+
+        # بدون گرفتن متن اضافه، مستقیم به پیش‌نمایش می‌رود.
+        await finish_details(
             user.id,
             context,
-            selected
+            "حرفی ندارم"
         )
         return
 
     # -----------------------------------------------------
-    # ✅ ارسال نهایی یا لغو سفارش
+    # ارسال نهایی یا لغو سفارش
     # -----------------------------------------------------
 
     if data == "form:submit":
-        await submit_form(
-            update,
-            context
-        )
+        await submit_form(update, context)
         return
 
     if data == "form:cancel":
@@ -2601,23 +2536,17 @@ async def button_handler(
             )
             return
 
-        context.user_data.pop(
-            "form",
-            None
-        )
+        context.user_data.pop("form", None)
 
         await query.message.reply_text(
             "🚫 سفارش شما قبل از ارسال برای بررسی لغو شد."
         )
 
-        await show_main_menu(
-            user.id,
-            context
-        )
+        await show_main_menu(user.id, context)
         return
 
     # -----------------------------------------------------
-    # 💰 انتخاب قیمت توسط مشتری
+    # انتخاب قیمت توسط مشتری
     # -----------------------------------------------------
 
     if data.startswith("clientprice:"):
@@ -2631,10 +2560,7 @@ async def button_handler(
         except ValueError:
             return
 
-        order = get_owned_order(
-            order_id,
-            user.id
-        )
+        order = get_owned_order(order_id, user.id)
 
         if not order or order["status"] != "price_sent":
             await query.message.reply_text(
@@ -2645,10 +2571,7 @@ async def button_handler(
         choice = parts[2]
 
         if choice == "no":
-            update_order(
-                order_id,
-                status="declined"
-            )
+            update_order(order_id, status="declined")
 
             await query.message.reply_text(
                 "❌ پیشنهاد قیمت رد شد.\n\n"
@@ -2705,7 +2628,35 @@ async def button_handler(
         return
 
     # -----------------------------------------------------
-    # ✏️ شروع ویرایش سفارش توسط مشتری
+    # انتخاب سفارش برای ارسال رسید
+    # -----------------------------------------------------
+
+    if data.startswith("receiptorder:"):
+        try:
+            order_id = int(data.split(":")[1])
+        except (ValueError, IndexError):
+            return
+
+        order = get_owned_order(order_id, user.id)
+
+        if not order or order["status"] != "quote_accepted":
+            await query.message.reply_text(
+                "⚠️ این سفارش در حال حاضر منتظر رسید پرداخت نیست."
+            )
+            return
+
+        context.user_data["awaiting_receipt_order"] = order_id
+
+        await query.message.reply_text(
+            "🧾 این سفارش برای دریافت رسید انتخاب شد.\n\n"
+            f"🔐 کد سفارش: {order['code']}\n"
+            f"💰 مبلغ: {money(order['customer_price'])}\n\n"
+            "📸 حالا تصویر یا فایل رسید پرداخت را ارسال کنید."
+        )
+        return
+
+    # -----------------------------------------------------
+    # شروع ویرایش سفارش توسط مشتری
     # -----------------------------------------------------
 
     if data.startswith("custedit:"):
@@ -2714,10 +2665,7 @@ async def button_handler(
         except (ValueError, IndexError):
             return
 
-        order = get_owned_order(
-            order_id,
-            user.id
-        )
+        order = get_owned_order(order_id, user.id)
 
         if not order or order["status"] != "needs_edit":
             await query.message.reply_text(
@@ -2735,7 +2683,6 @@ async def button_handler(
 
         context.user_data["customer_edit_order"] = order_id
 
-        # اصلاح پاسخ یکی از سؤال‌های چندگزینه‌ای
         if field.startswith("q"):
             try:
                 question_index = int(field[1:])
@@ -2748,7 +2695,6 @@ async def button_handler(
                 return
 
             question = questions[question_index]
-
             keyboard = []
 
             for option_index, option in enumerate(question["options"]):
@@ -2760,13 +2706,12 @@ async def button_handler(
                 ])
 
             await query.message.reply_text(
-                f"✏️ لطفاً پاسخ جدید این بخش را انتخاب کنید:\n\n"
+                "✏️ لطفاً پاسخ جدید این بخش را انتخاب کنید:\n\n"
                 f"{question['text']}",
                 reply_markup=InlineKeyboardMarkup(keyboard)
             )
             return
 
-        # اصلاح پاسخ متنی
         prompts = {
             "name": "👤 نام و نام خانوادگی جدید را وارد کنید:",
             "phone": "📱 شماره تلفن جدید را وارد کنید:",
@@ -2781,13 +2726,11 @@ async def button_handler(
             "field": field,
         }
 
-        await query.message.reply_text(
-            prompts[field]
-        )
+        await query.message.reply_text(prompts[field])
         return
 
     # -----------------------------------------------------
-    # ✏️ انتخاب پاسخ جدید برای سؤال اصلاح‌شده
+    # انتخاب پاسخ جدید سؤال اصلاح‌شده
     # -----------------------------------------------------
 
     if data.startswith("copt:"):
@@ -2802,10 +2745,7 @@ async def button_handler(
         except ValueError:
             return
 
-        order = get_owned_order(
-            order_id,
-            user.id
-        )
+        order = get_owned_order(order_id, user.id)
 
         if not order or order["status"] != "needs_edit":
             return
@@ -2831,15 +2771,9 @@ async def button_handler(
             return
 
         answers = order["answers"]
+        answers[question["key"]] = question["options"][option_index]
 
-        answers[question["key"]] = (
-            question["options"][option_index]
-        )
-
-        update_order(
-            order_id,
-            answers=answers
-        )
+        update_order(order_id, answers=answers)
 
         await complete_customer_edit(
             query.message,
@@ -2847,58 +2781,6 @@ async def button_handler(
             order_id
         )
         return
-
-
-# =========================================================
-# 💬 پاسخ مدیر به مشتری
-# =========================================================
-
-async def reply_command(update, context):
-    if not is_admin(update.effective_user.id):
-        await update.effective_message.reply_text(
-            "⛔️ این دستور مخصوص مدیر است."
-        )
-        return
-
-    if len(context.args) < 2:
-        await update.effective_message.reply_text(
-            "📌 قالب دستور:\n"
-            "/reply USER_ID متن پاسخ"
-        )
-        return
-
-    try:
-        user_id = int(context.args[0])
-    except ValueError:
-        await update.effective_message.reply_text(
-            "⚠️ شناسه کاربر معتبر نیست."
-        )
-        return
-
-    text = " ".join(context.args[1:]).strip()
-
-    if not text:
-        await update.effective_message.reply_text(
-            "⚠️ متن پاسخ خالی است."
-        )
-        return
-
-    try:
-        await context.bot.send_message(
-            chat_id=user_id,
-            text=f"💬 پاسخ پشتیبانی:\n\n{text}"
-        )
-
-        await update.effective_message.reply_text(
-            "✅ پاسخ برای مشتری ارسال شد."
-        )
-
-    except TelegramError:
-        logger.exception("Reply command failed")
-
-        await update.effective_message.reply_text(
-            "❌ ارسال پاسخ انجام نشد."
-        )
 
 
 # =========================================================
@@ -2924,7 +2806,6 @@ def main():
         .build()
     )
 
-    # 👤 دستورات کاربران
     application.add_handler(
         CommandHandler("start", start)
     )
@@ -2949,17 +2830,18 @@ def main():
         CommandHandler("help", help_command)
     )
 
-    # 👨‍💼 پاسخ مدیر
+    application.add_handler(
+        CommandHandler("myorders", myorders)
+    )
+
     application.add_handler(
         CommandHandler("reply", reply_command)
     )
 
-    # 🧠 دکمه‌های اینلاین
     application.add_handler(
         CallbackQueryHandler(button_handler)
     )
 
-    # 📝 پیام‌های متنی
     application.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
@@ -2967,7 +2849,6 @@ def main():
         )
     )
 
-    # 🧾 دریافت تصویر و فایل رسید
     application.add_handler(
         MessageHandler(
             filters.PHOTO | filters.Document.ALL,
